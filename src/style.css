@@ -1,0 +1,142 @@
+:root {
+  --cream: #f8ecd4;
+  --muted: #d3b999;
+  --gap: 12px;
+  --top: max(var(--gap), env(safe-area-inset-top));
+  --right: max(var(--gap), env(safe-area-inset-right));
+  --bottom: max(var(--gap), env(safe-area-inset-bottom));
+  --left: max(var(--gap), env(safe-area-inset-left));
+  color-scheme: dark;
+  font: 17px/1.3 system-ui, sans-serif;
+  color: var(--cream);
+}
+
+* { box-sizing: border-box; margin: 0; }
+
+html, body { height: 100%; overflow: hidden; overscroll-behavior: none; background: #24140d; }
+
+body {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  height: 100dvh;
+  padding: var(--top) var(--right) var(--bottom) var(--left);
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+#scene { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+#scene:active { cursor: grabbing; }
+
+/* Only marks out where the 3D tray goes; taps reach the canvas behind it. */
+#tray, #panel { position: relative; pointer-events: none; }
+#panel button { pointer-events: auto; }
+
+#panel {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 10px;
+  padding-top: 8px;
+}
+
+/* The readout keeps its size in every state, so the tray never moves. */
+#readout { display: grid; justify-items: center; align-content: center; height: 132px; text-align: center; }
+#readout > * { transition: opacity 0.2s; }
+#hint, #total { grid-area: 1 / 1; align-self: center; }
+#hint { max-width: 18em; color: var(--cream); font-size: 19px; text-wrap: balance; }
+#total {
+  font: 600 96px/1 ui-serif, 'New York', Cambria, 'Times New Roman', serif;
+  font-variant-numeric: lining-nums tabular-nums;
+  text-shadow: 0 3px 14px rgb(0 0 0 / 0.55);
+}
+#parts { grid-area: 2 / 1; min-height: 1.3em; color: var(--muted); font-size: 20px; font-variant-numeric: tabular-nums; }
+
+[data-view='loading'] #readout > *,
+[data-view='hint'] :is(#total, #parts),
+[data-view='result'] #hint,
+[data-view='rolling'] #hint { opacity: 0; }
+[data-view='rolling'] :is(#total, #parts) { opacity: 0.18; }
+[data-view='result'] #total { animation: land 0.35s cubic-bezier(0.2, 1.5, 0.4, 1); }
+@keyframes land { from { transform: scale(0.75); } }
+
+button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; touch-action: manipulation; }
+button svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+:focus-visible { outline: 3px solid #ffc46b; outline-offset: 2px; }
+
+#stepper {
+  display: flex;
+  align-items: center;
+  border-radius: 28px;
+  background: rgb(16 8 4 / 0.62);
+  box-shadow: inset 0 0 0 1px rgb(255 225 185 / 0.14);
+}
+#stepper button { display: grid; place-items: center; width: 56px; height: 52px; border-radius: 28px; }
+#stepper button:disabled { opacity: 0.3; cursor: default; }
+#count { min-width: 5em; text-align: center; font-variant-numeric: tabular-nums; }
+
+#history { display: flex; gap: 14px; height: 1.4em; padding: 0; list-style: none; color: var(--muted); font-variant-numeric: tabular-nums; }
+#history li { opacity: 0.85; }
+
+/* For keyboard and screen reader use; appears when focused. */
+#throw { position: absolute; top: 4px; padding: 10px 20px; border-radius: 24px; background: #ffc46b; color: #2a1508; }
+#throw:not(:focus-visible) { width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
+#announce { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+#gear {
+  position: fixed;
+  right: var(--right);
+  bottom: var(--bottom);
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 24px;
+  color: var(--muted);
+}
+
+#menu {
+  inset: auto var(--right) calc(var(--bottom) + 56px) auto;
+  width: 260px;
+  padding: 8px 18px;
+  border: 0;
+  border-radius: 18px;
+  background: #2c1a11;
+  color: var(--cream);
+  box-shadow: 0 12px 40px rgb(0 0 0 / 0.55), inset 0 0 0 1px rgb(255 225 185 / 0.14);
+}
+#menu label { display: flex; align-items: center; justify-content: space-between; min-height: 48px; cursor: pointer; }
+#menu label[hidden] { display: none; }
+#note:empty { display: none; }
+#note { padding-bottom: 10px; color: var(--muted); font-size: 15px; }
+
+input[role='switch'] {
+  appearance: none;
+  width: 48px;
+  height: 28px;
+  border-radius: 14px;
+  background: #6b5546;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+input[role='switch']::before {
+  content: '';
+  display: block;
+  width: 22px;
+  height: 22px;
+  margin: 3px;
+  border-radius: 50%;
+  background: var(--cream);
+  transition: transform 0.15s;
+}
+input[role='switch']:checked { background: #2f8a5c; }
+input[role='switch']:checked::before { transform: translateX(20px); }
+
+/* A phone on its side: the panel moves next to the tray. */
+@media (max-height: 520px) and (orientation: landscape) {
+  body { grid-template: minmax(0, 1fr) / minmax(0, 1fr) 220px; column-gap: 8px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before { animation: none !important; transition: none !important; }
+}

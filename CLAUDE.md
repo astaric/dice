@@ -1,0 +1,22 @@
+# CLAUDE.md
+
+Dice: throw 1–6 realistic 3D dice in the browser. Vite + TypeScript, Three.js for drawing, Rapier for physics. Static site, hosted at https://kocka.staric.net.
+
+## Commands
+
+- `npm run dev`: dev server on port 5175 (strict, exposed on the LAN so a phone can connect). Also `dev` in `.claude/launch.json`.
+- `npm test`: Vitest. The fairness checks are slow, so each is in its own file to run in parallel.
+- `npm run build`: `tsc --noEmit && vite build`. `npm run preview` serves the result.
+- `?lang=sl` / `?lang=en` overrides the browser's language. In dev, `window.__dice` has `sim` and `scene`.
+
+## Architecture
+
+- `src/sim.ts`: all physics and throw state (`ready`, `held`, `rolling`, `done`), no rendering, so it is tested headless. One unit is the side of a die.
+- **Fairness:** a throw starts from a uniformly random orientation (`crypto.getRandomValues`), and the result is read from the face that ends up on top (`src/faces.ts`). Never pick a value first or turn a die to match one. A tilted or stacked die is knocked loose and rolls again. After changing the physics, run the tests.
+- `src/scene.ts`: tray, dice and lights; textures are drawn in code. `layout()` fits the tray into the `#tray` element, so CSS decides where it goes, and the simulation takes its table size from it.
+- `src/main.ts` wires it together and draws only while something moves. The physics is imported dynamically so that the table shows first; keep `sim.ts` out of static imports (shared constants are in `src/limits.ts`).
+- `src/input.ts` (tap, flick, keys, shake), `src/ui.ts` + `index.html` + `src/style.css` (the overlay), `src/i18n.ts` (all text, Slovene and English), `src/sfx.ts` (synthesised knocks), `src/settings.ts`.
+- With `prefers-reduced-motion` the throw is computed at once and only its result is shown.
+- No service worker: offline caching served stale builds in the sibling projects.
+
+**Deploy:** `.github/workflows/deploy.yml` tests, builds and publishes `dist/` to GitHub Pages on every push to `main`. Keep every URL relative (`base: './'`). DNS is on Cloudflare: an unproxied CNAME `kocka` → `astaric.github.io`.

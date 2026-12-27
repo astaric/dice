@@ -1,0 +1,255 @@
+// The dice physics, with no rendering, so it can be tested headless. One unit is the side of a die.
+import RAPIER from '@dimforge/rapier3d-compat';
+import { readTop, type Quat } from './faces';
+import { HOLD_HEIGHT } from './limits';
+
+export interface Vec { x: number; y: number; z: number }
+export interface Pose { p: Vec; q: Quat }
+/** ready: lined up, never thrown. held: in the hand. rolling: on the table. done: at rest and read. */
+export type State = 'ready' | 'held' | 'rolling' | 'done';
+
+export const MAX_SPEED = 32;
+const STEP = 1 / 120;
+const GRAVITY = 45;
+const ROUND = 0.1;
+const SPACING = 1.5;
+
+/** Uniform in [0, 1) from the browser's cryptographic source. */
+export function cryptoRandom(): number {
+  return crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
+}
+
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+
+export class DiceSim {
+  state: State = 'ready';
+  poses: Pose[] = [];
+  /** Called with the strength (speed change) of a knock. */
+  onImpact: (strength: number) => void = () => {};
+
+  private world = new RAPIER.World({ x: 0, y: -GRAVITY, z: 0 });
+  private walls: RAPIER.Collider[] = [];
+  private bodies: RAPIER.RigidBody[] = [];
+  private hold = { x: 0, z: 0 };
+  private spins: Vec[] = [];
+  private left = 0;
+  private still = 0;
+  private rolled = 0;
+
+  static async create(hx: number, hz: number, random = cryptoRandom): Promise<DiceSim> {
+    await RAPIER.init();
+    return new DiceSim(hx, hz, random);
+  }
+
+  private constructor(private hx: number, private hz: number, private random: () => number) {
+    this.world.timestep = STEP;
+    this.buildWalls();
+    this.setCount(1);
+  }
+
+  /** The values facing up, in dice order. Only meaningful in the `done` state. */
+  get values(): number[] {
+    return this.poses.map(({ q }) => readTop(q).value);
+  }
+
+  setCount(n: number): void {
+    for (const b of this.bodies) this.world.removeRigidBody(b);
+    this.bodies = [];
+    this.poses = [];
+    for (let i = 0; i < n; i++) {
+      const body = this.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setCcdEnabled(true).setCanSleep(false));
+      const half = 0.5 - ROUND;
+      this.world.createCollider(
+        RAPIER.ColliderDesc.roundCuboid(half, half, half, ROUND).setRestitution(0.35).setFriction(0.45).setDensity(1),
+        body,
+      );
+      this.bodies.push(body);
+      this.poses.push({ p: { x: 0, y: 0.5, z: 0 }, q: { x: 0, y: 0, z: 0, w: 1 } });
+    }
+    this.lineUp();
+    // Laid out by hand: each shows a different face, slightly turned.
+    this.poses.forEach((pose, i) => {
+      const yaw = (this.random() - 0.5) * 0.7;
+      const roll = [0, Math.PI, Math.PI / 2, -Math.PI / 2][i % 4];
+      const [c, s, a, b] = [Math.cos(yaw / 2), Math.sin(yaw / 2), Math.cos(roll / 2), Math.sin(roll / 2)];
+      pose.q = { x: c * b, y: s * a, z: -s * b, w: c * a };
+    });
+    this.state = 'ready';
+  }
+
+  /** Resizes the table. Dice at rest keep their faces; if any would be left outside, they are lined up. */
+  resize(hx: number, hz: number): void {
+    this.hx = hx;
+    this.hz = hz;
+    this.buildWalls();
+    const outside = this.poses.some(({ p }) => Math.abs(p.x) > hx - 0.7 || Math.abs(p.z) > hz - 0.7);
+    if (!outside) return;
+    if (this.state === 'rolling') {
+      this.grab(0, 0);
+      this.release(0, 0);
+    } else if (this.state !== 'held') this.lineUp();
+  }
+
+  /** Picks the dice up. Each gets a new, uniformly random orientation, so nothing carries over between throws. */
+  grab(x: number, z: number): void {
+    this.state = 'held';
+    this.moveHold(x, z);
+    this.spins = this.poses.map(() => this.direction(6 + this.random() * 5));
+    this.poses.forEach((pose) => { pose.q = this.orientation(); });
+  }
+
+  moveHold(x: number, z: number): void {
+    const { cols, rows } = this.grid();
+    const mx = Math.max(0, this.hx - ((cols - 1) * SPACING) / 2 - 0.9);
+    const mz = Math.max(0, this.hz - ((rows - 1) * SPACING) / 2 - 0.9);
+    this.hold = { x: clamp(x, -mx, mx), z: clamp(z, -mz, mz) };
+  }
+
+  /** Lets go with the given table velocity (units per second). */
+  release(vx: number, vz: number): void {
+    const speed = Math.hypot(vx, vz);
+    const k = speed > MAX_SPEED ? MAX_SPEED / speed : 1;
+    this.bodies.forEach((b, i) => {
+      const slot = this.slot(i);
+      this.poses[i].p = slot;
+      b.setTranslation(slot, true);
+      b.setRotation(this.poses[i].q, true);
+      const vary = () => 0.55 + this.random() * 0.6;
+      b.setLinvel({ x: vx * k * vary(), y: -2 + this.random() * 3, z: vz * k * vary() }, true);
+      b.setAngvel(this.direction(12 + this.random() * 12), true);
+    });
+    this.state = 'rolling';
+    this.still = this.rolled = this.left = 0;
+  }
+
+  /** Advances by real time. */
+  advance(dt: number): void {
+    if (this.state === 'held') this.carry(dt);
+    if (this.state !== 'rolling') return;
+    this.left += Math.min(dt, 0.05);
+    while (this.left >= STEP && this.state === 'rolling') {
+      this.left -= STEP;
+      this.step();
+    }
+  }
+
+  /** Runs a throw to its end at once. */
+  finish(): void {
+    while (this.state === 'rolling') this.step();
+  }
+
+  private step(): void {
+    const before = this.bodies.map((b) => b.linvel());
+    this.world.step();
+    this.rolled += STEP;
+    let moving = false;
+    this.bodies.forEach((b, i) => {
+      const v = b.linvel();
+      const w = b.angvel();
+      const u = before[i];
+      const knock = Math.hypot(v.x - u.x, v.y - u.y + GRAVITY * STEP, v.z - u.z);
+      if (knock > 1.5) this.onImpact(knock);
+      if (Math.hypot(v.x, v.y, v.z) > 0.08 || Math.hypot(w.x, w.y, w.z) > 0.12) moving = true;
+      this.poses[i] = { p: { ...b.translation() }, q: { ...b.rotation() } };
+    });
+    this.still = moving ? 0 : this.still + STEP;
+    if (this.still < 0.12 && this.rolled < 6) return;
+
+    // At rest: a die that leans on something or sits on another one is knocked loose and rolls again.
+    const cocked = this.bodies.filter((_, i) => readTop(this.poses[i].q).flatness < 0.995 || Math.abs(this.poses[i].p.y - 0.5) > 0.06);
+    if (cocked.length === 0) {
+      this.state = 'done';
+      return;
+    }
+    for (const b of cocked) {
+      const p = b.translation();
+      const a = Math.atan2(-p.z, -p.x) + (this.random() - 0.5) * 2;
+      b.setLinvel({ x: Math.cos(a) * 5, y: 9, z: Math.sin(a) * 5 }, true);
+      b.setAngvel(this.direction(14), true);
+    }
+    this.still = this.rolled = 0;
+  }
+
+  /** Dice drift to the hand and tumble in it. */
+  private carry(dt: number): void {
+    const k = 1 - Math.exp(-dt * 18);
+    this.poses.forEach((pose, i) => {
+      const to = this.slot(i);
+      pose.p = {
+        x: pose.p.x + (to.x - pose.p.x) * k,
+        y: pose.p.y + (to.y - pose.p.y) * k,
+        z: pose.p.z + (to.z - pose.p.z) * k,
+      };
+      pose.q = spin(pose.q, this.spins[i], dt);
+    });
+  }
+
+  private grid(): { cols: number; rows: number } {
+    const cols = Math.min(3, this.poses.length);
+    return { cols, rows: Math.ceil(this.poses.length / 3) };
+  }
+
+  private offset(i: number): { x: number; z: number } {
+    const { rows } = this.grid();
+    const row = Math.floor(i / 3);
+    const inRow = Math.min(3, this.poses.length - row * 3);
+    return { x: ((i % 3) - (inRow - 1) / 2) * SPACING, z: (row - (rows - 1) / 2) * SPACING };
+  }
+
+  private slot(i: number): Vec {
+    const o = this.offset(i);
+    return { x: this.hold.x + o.x, y: HOLD_HEIGHT, z: this.hold.z + o.z };
+  }
+
+  private lineUp(): void {
+    this.poses.forEach((pose, i) => { pose.p = { ...this.offset(i), y: 0.5 }; });
+  }
+
+  private buildWalls(): void {
+    for (const c of this.walls) this.world.removeCollider(c, false);
+    const { hx, hz } = this;
+    const box = (w: number, h: number, d: number, x: number, y: number, z: number, bounce: number, friction: number) =>
+      this.world.createCollider(
+        RAPIER.ColliderDesc.cuboid(w, h, d).setTranslation(x, y, z).setRestitution(bounce).setFriction(friction),
+      );
+    this.walls = [
+      box(hx + 4, 2, hz + 4, 0, -2, 0, 0.3, 0.7),
+      box(hx + 4, 2, hz + 4, 0, 11, 0, 0.1, 0.1),
+      box(2, 9, hz + 4, hx + 2, 4, 0, 0.5, 0.2),
+      box(2, 9, hz + 4, -hx - 2, 4, 0, 0.5, 0.2),
+      box(hx + 4, 9, 2, 0, 4, hz + 2, 0.5, 0.2),
+      box(hx + 4, 9, 2, 0, 4, -hz - 2, 0.5, 0.2),
+    ];
+  }
+
+  /** Uniform over all rotations (Shoemake). */
+  private orientation(): Quat {
+    const u = this.random();
+    const a = this.random() * 2 * Math.PI;
+    const b = this.random() * 2 * Math.PI;
+    const r = Math.sqrt(1 - u);
+    const s = Math.sqrt(u);
+    return { x: r * Math.sin(a), y: r * Math.cos(a), z: s * Math.sin(b), w: s * Math.cos(b) };
+  }
+
+  private direction(length: number): Vec {
+    const y = this.random() * 2 - 1;
+    const a = this.random() * 2 * Math.PI;
+    const r = Math.sqrt(1 - y * y);
+    return { x: r * Math.cos(a) * length, y: y * length, z: r * Math.sin(a) * length };
+  }
+}
+
+/** Rotates q by the angular velocity v for dt. */
+function spin(q: Quat, v: Vec, dt: number): Quat {
+  const speed = Math.hypot(v.x, v.y, v.z);
+  const s = Math.sin((speed * dt) / 2) / speed;
+  const w = Math.cos((speed * dt) / 2);
+  const x = v.x * s, y = v.y * s, z = v.z * s;
+  return {
+    x: w * q.x + x * q.w + y * q.z - z * q.y,
+    y: w * q.y - x * q.z + y * q.w + z * q.x,
+    z: w * q.z + x * q.y - y * q.x + z * q.w,
+    w: w * q.w - x * q.x - y * q.y - z * q.z,
+  };
+}
