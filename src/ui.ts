@@ -1,5 +1,6 @@
+import { catanEvent } from './faces';
 import { lang, t } from './i18n';
-import { MAX_DICE } from './limits';
+import { CATAN_DICE, MAX_DICE, type DiceStyle } from './limits';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -10,6 +11,7 @@ export const ui = {
   more: $<HTMLButtonElement>('more'),
   throwButton: $<HTMLButtonElement>('throw'),
   menu: $('menu'),
+  styles: [...document.querySelectorAll<HTMLInputElement>('input[name="style"]')],
   sound: $<HTMLInputElement>('sound'),
   shake: $<HTMLInputElement>('shake'),
 };
@@ -24,15 +26,19 @@ export function translate(): void {
   ui.more.setAttribute('aria-label', t.more);
   ui.throwButton.textContent = t.throw;
   $('count-label').textContent = t.count;
+  $('style-label').textContent = t.style;
+  for (const input of ui.styles) input.nextElementSibling!.textContent = t.styles[input.value as DiceStyle];
   $('sound-label').textContent = t.sound;
   $('shake-label').textContent = t.shake;
   $('history').setAttribute('aria-label', t.history);
 }
 
-export function showCount(n: number): void {
-  $('count').textContent = String(n);
-  ui.fewer.disabled = n === 1;
-  ui.more.disabled = n === MAX_DICE;
+/** Catan always takes its own three dice, so the number cannot be changed. */
+export function showCount(n: number, style: DiceStyle): void {
+  const catan = style === 'catan';
+  $('count').textContent = String(catan ? CATAN_DICE : n);
+  ui.fewer.disabled = catan || n === 1;
+  ui.more.disabled = catan || n === MAX_DICE;
 }
 
 export function showHint(): void {
@@ -45,13 +51,18 @@ export function showRolling(): void {
   $('panel').dataset.view = 'rolling';
 }
 
-export function showResult(values: number[]): void {
+export function showResult(dice: number[], style: DiceStyle): void {
+  // In Catan the third die is not a number: only red and yellow add up.
+  const values = style === 'catan' ? dice.slice(0, 2) : dice;
+  const event = style === 'catan' ? catanEvent(dice[2]) : null;
   const sum = values.reduce((a, b) => a + b, 0);
   $('total').textContent = String(sum);
   $('parts').textContent = values.length > 1 ? values.join(' + ') : '';
+  $('event').textContent = event ? t.events[event] : '';
+  $('event').dataset.event = event ?? '';
   $('panel').dataset.view = 'result';
   $('announce').textContent = '';
-  requestAnimationFrame(() => { $('announce').textContent = t.total(sum, values); });
+  requestAnimationFrame(() => { $('announce').textContent = t.total(sum, values) + (event ? `. ${t.events[event]}` : ''); });
   $('history').replaceChildren(...history.slice(-5).map((v) => {
     const li = document.createElement('li');
     li.textContent = String(v);

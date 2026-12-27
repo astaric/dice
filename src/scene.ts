@@ -2,8 +2,8 @@
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { SIDE_VALUES } from './faces';
-import { traySize } from './limits';
+import { catanEvent, SIDE_VALUES, type CatanEvent } from './faces';
+import { traySize, type DiceStyle } from './limits';
 import type { Pose } from './sim';
 
 const RIM_HEIGHT = 0.7;
@@ -30,25 +30,66 @@ function eachPip(value: number, size: number, draw: (x: number, y: number, r: nu
   for (const [px, py] of PIPS[value]) draw(size / 2 + px * size * 0.235, size / 2 + py * size * 0.235, r);
 }
 
-function dieMaterial(value: number, anisotropy: number): THREE.Material {
+/** Body and pip colours. */
+interface Look { body: string; pip: [string, string] }
+
+const DARK: [string, string] = ['#2e221a', '#0d0805'];
+const LIGHT: [string, string] = ['#fffaf0', '#e6d8bd'];
+const IVORY: Look = { body: '#f4e4c1', pip: DARK };
+const RED: Look = { body: '#8e0b08', pip: LIGHT };
+const YELLOW: Look = { body: '#e39c00', pip: DARK };
+/** In dice order. Red and yellow come first, as in Catan. */
+const COLOURS: Look[] = [
+  RED,
+  YELLOW,
+  { body: '#1f5fb0', pip: LIGHT },
+  { body: '#23804a', pip: LIGHT },
+  IVORY,
+  { body: '#2b2b30', pip: LIGHT },
+];
+const GATES: Record<Exclude<CatanEvent, 'ship'>, string> = { trade: '#f0b400', politics: '#1f62c4', science: '#1f8a43' };
+
+/** A face of a die: `paint` draws on the body colour, `relief` draws what is sunk into it, black on white. */
+function faceMaterial(
+  body: string,
+  anisotropy: number,
+  paint: (g: CanvasRenderingContext2D, size: number) => void,
+  relief: (g: CanvasRenderingContext2D, size: number) => void,
+): THREE.Material {
   const map = new THREE.CanvasTexture(canvas(256, (g, s) => {
-    g.fillStyle = '#f4e4c1';
+    g.fillStyle = body;
     g.fillRect(0, 0, s, s);
+    paint(g, s);
+  }));
+  map.colorSpace = THREE.SRGBColorSpace;
+  const bumpMap = new THREE.CanvasTexture(canvas(256, (g, s) => {
+    g.fillStyle = '#fff';
+    g.fillRect(0, 0, s, s);
+    relief(g, s);
+  }));
+  map.anisotropy = bumpMap.anisotropy = anisotropy;
+  // Coloured dice get less gloss: the lamp's glare would wash red out to salmon.
+  const gloss = body === IVORY.body
+    ? { specularIntensity: 1, clearcoat: 0.5, envMapIntensity: 0.55 }
+    : { specularIntensity: 0.25, clearcoat: 0.15, envMapIntensity: 0.4 };
+  return new THREE.MeshPhysicalMaterial({ map, bumpMap, bumpScale: 3, roughness: 0.34, clearcoatRoughness: 0.25, ...gloss });
+}
+
+function pipMaterial(value: number, { body, pip }: Look, anisotropy: number): THREE.Material {
+  return faceMaterial(body, anisotropy, (g, s) => {
     eachPip(value, s, (x, y, r) => {
       const shade = g.createRadialGradient(x, y + r * 0.35, r * 0.1, x, y, r);
-      shade.addColorStop(0, value === 1 ? '#c8452f' : '#2e221a');
-      shade.addColorStop(1, value === 1 ? '#7c1d12' : '#0d0805');
+      // Only the ivory die has the traditional red one.
+      const red = value === 1 && body === IVORY.body;
+      shade.addColorStop(0, red ? '#c8452f' : pip[0]);
+      shade.addColorStop(1, red ? '#7c1d12' : pip[1]);
       g.fillStyle = shade;
       g.beginPath();
       g.arc(x, y, r, 0, Math.PI * 2);
       g.fill();
     });
-  }));
-  map.colorSpace = THREE.SRGBColorSpace;
-  // Height: pips are bowls sunk into the face.
-  const bumpMap = new THREE.CanvasTexture(canvas(256, (g, s) => {
-    g.fillStyle = '#fff';
-    g.fillRect(0, 0, s, s);
+  }, (g, s) => {
+    // Pips are bowls sunk into the face.
     eachPip(value, s, (x, y, r) => {
       const bowl = g.createRadialGradient(x, y, 0, x, y, r * 1.12);
       bowl.addColorStop(0, '#000');
@@ -59,11 +100,44 @@ function dieMaterial(value: number, anisotropy: number): THREE.Material {
       g.arc(x, y, r * 1.12, 0, Math.PI * 2);
       g.fill();
     });
-  }));
-  map.anisotropy = bumpMap.anisotropy = anisotropy;
-  return new THREE.MeshPhysicalMaterial({
-    map, bumpMap, bumpScale: 3, roughness: 0.34, clearcoat: 0.5, clearcoatRoughness: 0.25, envMapIntensity: 0.55,
   });
+}
+
+/** The barbarian ship, drawn on a 100 x 100 face. */
+function drawShip(g: CanvasRenderingContext2D, ink: string): void {
+  g.fillStyle = ink;
+  g.fill(new Path2D('M10 62 Q16 66 24 66 L76 66 Q86 64 90 50 L94 52 Q92 76 72 84 L30 84 Q14 80 10 62 Z'));
+  g.fill(new Path2D('M48 12 h4 v54 h-4 Z'));
+  g.fill(new Path2D('M26 22 Q50 30 74 22 Q66 40 74 56 Q50 62 26 56 Q34 40 26 22 Z'));
+  g.fill(new Path2D('M52 10 L68 14 L52 19 Z'));
+}
+
+/** A city gate: two towers, the wall between them and an open doorway. */
+function drawGate(g: CanvasRenderingContext2D, ink: string): void {
+  g.fillStyle = ink;
+  g.fill(new Path2D(
+    'M12 84 V20 h7 v8 h5 v-8 h7 v8 h5 v-8 h5 v26 h4 v-7 h10 v7 h4 V20 h5 v8 h5 v-8 h7 v8 h5 v-8 h7 v64 '
+    + 'H62 V68 a12 12 0 0 0 -24 0 v16 Z',
+  ));
+}
+
+function eventMaterial(event: CatanEvent, anisotropy: number): THREE.Material {
+  const draw = (g: CanvasRenderingContext2D, s: number, ink: string) => {
+    g.save();
+    g.scale(s / 100, s / 100);
+    // Kept clear of the rounded edges.
+    g.translate(9, 9);
+    g.scale(0.82, 0.82);
+    if (event === 'ship') drawShip(g, ink);
+    else drawGate(g, ink);
+    g.restore();
+  };
+  return faceMaterial(
+    IVORY.body,
+    anisotropy,
+    (g, s) => draw(g, s, event === 'ship' ? DARK[1] : GATES[event]),
+    (g, s) => draw(g, s, '#777'),
+  );
 }
 
 function feltTexture(): THREE.Texture {
@@ -139,7 +213,9 @@ export class TableScene {
   private lamp = new THREE.SpotLight('#ffd9a3', 1250, 0, 0.6, 0.75, 2);
   private dice: THREE.Mesh[] = [];
   private dieGeometry = new RoundedBoxGeometry(1, 1, 1, 6, 0.13);
-  private dieMaterials: THREE.Material[];
+  /** Six face materials for each kind of die, drawn when first needed. */
+  private materials = new Map<string, THREE.Material[]>();
+  private anisotropy: number;
   private felt: THREE.Mesh;
   private rim: THREE.Mesh;
 
@@ -155,8 +231,7 @@ export class TableScene {
     this.scene.environmentIntensity = 0.28;
     pmrem.dispose();
 
-    const anisotropy = this.renderer.capabilities.getMaxAnisotropy();
-    this.dieMaterials = SIDE_VALUES.map((v) => dieMaterial(v, anisotropy));
+    this.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
 
     const wood = new THREE.Mesh(
       new THREE.PlaneGeometry(120, 120),
@@ -235,14 +310,28 @@ export class TableScene {
     cam.updateMatrixWorld();
   }
 
-  setCount(n: number): void {
+  setDice(n: number, style: DiceStyle): void {
     while (this.dice.length > n) this.scene.remove(this.dice.pop()!);
     while (this.dice.length < n) {
-      const die = new THREE.Mesh(this.dieGeometry, this.dieMaterials);
+      const die = new THREE.Mesh(this.dieGeometry);
       die.castShadow = die.receiveShadow = true;
       this.dice.push(die);
       this.scene.add(die);
     }
+    this.dice.forEach((die, i) => { die.material = this.faces(i, style); });
+  }
+
+  private faces(index: number, style: DiceStyle): THREE.Material[] {
+    const event = style === 'catan' && index === 2;
+    const look = style === 'ivory' ? IVORY : COLOURS[index];
+    const key = event ? 'event' : look.body;
+    let faces = this.materials.get(key);
+    if (!faces) {
+      faces = SIDE_VALUES.map((v) =>
+        event ? eventMaterial(catanEvent(v), this.anisotropy) : pipMaterial(v, look, this.anisotropy));
+      this.materials.set(key, faces);
+    }
+    return faces;
   }
 
   render(poses: Pose[]): void {

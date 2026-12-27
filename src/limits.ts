@@ -1,5 +1,9 @@
 // Shared by the page and the physics, without loading the physics.
 export const MAX_DICE = 6;
+/** ivory: all alike. colours: each its own colour. catan: red, yellow and the event die of Cities & Knights. */
+export const DICE_STYLES = ['ivory', 'colours', 'catan'] as const;
+export type DiceStyle = (typeof DICE_STYLES)[number];
+export const CATAN_DICE = 3;
 /** Floor of the tray for 1 to 6 dice, in die sides squared. Smaller means larger dice on screen; the dice still need room to roll. */
 const TRAY_AREAS = [26, 29, 36, 38, 40, 42];
 

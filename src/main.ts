@@ -2,7 +2,7 @@ import './style.css';
 import { startAwake, stayAwake } from './awake';
 import { allowShake, canShake, listen, listenMotion } from './input';
 import { t } from './i18n';
-import { HOLD_HEIGHT, MAX_DICE } from './limits';
+import { CATAN_DICE, HOLD_HEIGHT, MAX_DICE, type DiceStyle } from './limits';
 import { TableScene } from './scene';
 import { loadSettings, saveSettings } from './settings';
 import { knock, unlockAudio } from './sfx';
@@ -12,20 +12,22 @@ const settings = loadSettings();
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 translate();
-showCount(settings.count);
+showCount(settings.count, settings.style);
 startAwake();
+
+const diceCount = () => (settings.style === 'catan' ? CATAN_DICE : settings.count);
 
 async function start(): Promise<void> {
   const scene = new TableScene(ui.canvas);
-  const layout = () => scene.layout(ui.tray.getBoundingClientRect(), settings.count);
+  const layout = () => scene.layout(ui.tray.getBoundingClientRect(), diceCount());
   layout();
   scene.render([]);
 
   // The physics is the largest download, so the table is on screen before it arrives.
   const { DiceSim } = await import('./sim');
   const sim = await DiceSim.create(scene.hx, scene.hz);
-  sim.setCount(settings.count);
-  scene.setCount(settings.count);
+  sim.setCount(diceCount());
+  scene.setDice(diceCount(), settings.style);
   scene.render(sim.poses);
   showHint();
 
@@ -57,7 +59,7 @@ async function start(): Promise<void> {
     const rolling = sim.state === 'rolling' || sim.state === 'shaken';
     sim.advance(dt);
     scene.render(sim.poses);
-    if (rolling && sim.state === 'done') showResult(sim.values);
+    if (rolling && sim.state === 'done') showResult(sim.values, settings.style);
     if (sim.state === 'rolling' || sim.state === 'shaken' || sim.state === 'held') frame = requestAnimationFrame(tick);
   };
 
@@ -67,7 +69,7 @@ async function start(): Promise<void> {
     if (!calm.matches) return;
     sim.finish();
     scene.render(sim.poses);
-    showResult(sim.values);
+    showResult(sim.values, settings.style);
   };
 
   const ready = () => sim.state === 'ready' || sim.state === 'done';
@@ -117,20 +119,31 @@ async function start(): Promise<void> {
   });
   ui.throwButton.addEventListener('click', () => { if (ready()) throwAnywhere(); });
 
-  const setCount = (n: number) => {
-    if (n < 1 || n > MAX_DICE || n === settings.count) return;
-    settings.count = n;
+  /** Lines up a fresh set after the number or kind of dice has changed. */
+  const newDice = () => {
     saveSettings(settings);
     scoop = null;
     layout();
-    sim.setCount(n);
+    sim.setCount(diceCount());
     sim.resize(scene.hx, scene.hz);
-    scene.setCount(n);
+    scene.setDice(diceCount(), settings.style);
     scene.render(sim.poses);
-    showCount(n);
+    showCount(settings.count, settings.style);
     clearHistory();
     showHint();
   };
+  const setCount = (n: number) => {
+    if (n < 1 || n > MAX_DICE || n === settings.count) return;
+    settings.count = n;
+    newDice();
+  };
+  for (const input of ui.styles) {
+    input.checked = input.value === settings.style;
+    input.addEventListener('change', () => {
+      settings.style = input.value as DiceStyle;
+      newDice();
+    });
+  }
   ui.fewer.addEventListener('click', () => setCount(settings.count - 1));
   ui.more.addEventListener('click', () => setCount(settings.count + 1));
 

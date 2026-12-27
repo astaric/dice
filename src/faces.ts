@@ -11,3 +11,9 @@ export function readTop({ x, y, z, w }: Quat): { value: number; flatness: number
   for (let i = 1; i < 3; i++) if (Math.abs(up[i]) > Math.abs(up[axis])) axis = i;
   return { value: SIDE_VALUES[axis * 2 + (up[axis] > 0 ? 0 : 1)], flatness: Math.abs(up[axis]) };
 }
+
+/** The Cities & Knights event die: three faces with the barbarian ship, one with each colour of city gate. */
+export type CatanEvent = 'ship' | 'trade' | 'politics' | 'science';
+const EVENTS: CatanEvent[] = ['ship', 'ship', 'ship', 'trade', 'politics', 'science'];
+/** The event die is an ordinary die with other pictures: this is what the face with `value` pips shows instead. */
+export const catanEvent = (value: number): CatanEvent => EVENTS[value - 1];

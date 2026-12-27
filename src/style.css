@@ -41,7 +41,7 @@ body {
 }
 
 /* The readout keeps its size in every state, so the tray never moves. */
-#readout { display: grid; justify-items: center; align-content: center; height: 132px; text-align: center; }
+#readout { display: grid; justify-items: center; align-content: center; height: 156px; text-align: center; }
 #readout > * { transition: opacity 0.2s; }
 #hint, #total { grid-area: 1 / 1; align-self: center; }
 #hint { max-width: 18em; color: var(--cream); font-size: 19px; text-wrap: balance; }
@@ -53,16 +53,22 @@ body {
 #parts { grid-area: 2 / 1; min-height: 1.3em; color: var(--muted); font-size: 20px; font-variant-numeric: tabular-nums; }
 
 [data-view='loading'] #readout > *,
-[data-view='hint'] :is(#total, #parts),
+[data-view='hint'] :is(#total, #parts, #event),
 [data-view='result'] #hint,
 [data-view='rolling'] #hint { opacity: 0; }
-[data-view='rolling'] :is(#total, #parts) { opacity: 0.18; }
+[data-view='rolling'] :is(#total, #parts, #event) { opacity: 0.18; }
 [data-view='result'] #total { animation: land 0.35s cubic-bezier(0.2, 1.5, 0.4, 1); }
 @keyframes land { from { transform: scale(0.75); } }
 
 button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; touch-action: manipulation; }
 button svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 :focus-visible { outline: 3px solid #ffc46b; outline-offset: 2px; }
+
+#event { grid-area: 3 / 1; min-height: 1.3em; font-size: 18px; font-weight: 600; }
+#event[data-event='ship'] { color: var(--cream); }
+#event[data-event='trade'] { color: #ffcb3d; }
+#event[data-event='politics'] { color: #7fb2ff; }
+#event[data-event='science'] { color: #6fd694; }
 
 #history { display: flex; gap: 14px; height: 1.4em; padding: 0; list-style: none; color: var(--muted); font-variant-numeric: tabular-nums; }
 #history li { opacity: 0.85; }
@@ -99,6 +105,13 @@ button svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke
 #stepper button { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 22px; background: rgb(255 225 185 / 0.1); }
 #stepper button:disabled { opacity: 0.3; cursor: default; }
 #count { min-width: 2.2em; text-align: center; font-size: 20px; font-variant-numeric: tabular-nums; }
+#styles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 0 0 6px; border: 0; }
+#styles legend { padding: 6px 0 8px; }
+#menu #styles label { justify-content: center; min-height: 40px; }
+#styles input { position: absolute; opacity: 0; }
+#styles span { align-self: stretch; flex: 1; display: grid; place-items: center; border-radius: 12px; background: rgb(255 225 185 / 0.1); font-size: 15px; }
+#styles input:checked + span { background: #2f8a5c; }
+#styles input:focus-visible + span { outline: 3px solid #ffc46b; outline-offset: 2px; }
 #menu label { display: flex; align-items: center; justify-content: space-between; min-height: 48px; cursor: pointer; }
 #menu label[hidden] { display: none; }
 #note:empty { display: none; }

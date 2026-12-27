@@ -18,6 +18,7 @@ Dice: throw 1–6 realistic 3D dice in the browser. Vite + TypeScript, Three.js 
 - `src/scene.ts`: tray, dice and lights; textures are drawn in code. `layout()` fits the tray into the `#tray` element, so CSS decides where it goes, and the simulation takes its table size from it.
 - `src/main.ts` wires it together and draws only while something moves. The physics is imported dynamically so that the table shows first; keep `sim.ts` out of static imports (shared constants are in `src/limits.ts`).
 - `src/input.ts` (tap, flick, keys, shake), `src/ui.ts` + `index.html` + `src/style.css` (the overlay), `src/i18n.ts` (all text, Slovene and English), `src/sfx.ts` (synthesised knocks), `src/settings.ts`, `src/awake.ts` (keeps the screen on while the page is in view, until 10 minutes pass without a throw; needs HTTPS).
+- Dice styles (`DiceStyle` in `src/limits.ts`): ivory, colours, and catan (Cities & Knights: red, yellow and the event die, always three). The event die is an ordinary die with other pictures: `catanEvent()` in `src/faces.ts` maps its pip value to the barbarian ship (1–3) or a city gate, and it is left out of the total.
 - With `prefers-reduced-motion` the throw is computed at once and only its result is shown.
 - No service worker: offline caching served stale builds in the sibling projects.
 
