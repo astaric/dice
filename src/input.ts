@@ -1,4 +1,7 @@
 // Ways to throw: tap, drag and flick, keyboard, shake.
+import { feltSign, toTable, type Reading } from './motion';
+import type { Vec } from './sim';
+
 export interface ThrowInput {
   /** False while a throw cannot start. */
   ready(): boolean;
@@ -64,7 +67,7 @@ type MotionEvents = typeof DeviceMotionEvent & { requestPermission?: () => Promi
 
 export const canShake = 'DeviceMotionEvent' in window && matchMedia('(pointer: coarse)').matches;
 
-/** iOS only allows motion after a question it shows on a tap, and asks again on later visits. */
+/** Some browsers (iOS, newer Chrome) only allow motion after a question they show on a tap, and may ask again on later visits. */
 export async function allowShake(): Promise<boolean> {
   try {
     const ask = (DeviceMotionEvent as MotionEvents).requestPermission;
@@ -74,12 +77,22 @@ export async function allowShake(): Promise<boolean> {
   }
 }
 
-export function listenShake(onShake: () => void): void {
-  let last = 0;
+/** Reports the push and the gravity that dice in the phone would feel, in table axes (m/s²). */
+export function listenMotion(onMotion: (push: Vec, tilt: Vec) => void): void {
+  // Every iOS browser has Apple's sign convention. An iPad may call itself a Mac, but Macs have no touch screen.
+  const isIos = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  let sign: 1 | -1 | null = null;
   window.addEventListener('devicemotion', (e) => {
-    const a = e.acceleration;
-    if (!a || Math.hypot(a.x ?? 0, a.y ?? 0, a.z ?? 0) < 17 || e.timeStamp - last < 700) return;
-    last = e.timeStamp;
-    onShake();
+    const all = read(e.accelerationIncludingGravity);
+    const push = read(e.acceleration);
+    if (!all || !push) return;
+    const gravity = { x: all.x - push.x, y: all.y - push.y, z: all.z - push.z };
+    sign ??= feltSign(gravity, isIos);
+    const angle = screen.orientation?.angle ?? 0;
+    onMotion(toTable(push, sign, angle), toTable(gravity, sign, angle));
   });
+}
+
+function read(a: DeviceMotionEventAcceleration | null): Reading | null {
+  return a && a.x !== null && a.y !== null && a.z !== null ? { x: a.x, y: a.y, z: a.z } : null;
 }

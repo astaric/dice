@@ -24,11 +24,6 @@
         <div id="parts" aria-hidden="true"></div>
       </div>
       <button id="throw" type="button"></button>
-      <div id="stepper">
-        <button id="fewer" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /></svg></button>
-        <span id="count" aria-live="polite"></span>
-        <button id="more" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14" /></svg></button>
-      </div>
       <ol id="history"></ol>
       <p id="announce" aria-live="polite"></p>
     </main>
@@ -36,6 +31,12 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9" /><circle cx="16" cy="7" r="2.6" /><circle cx="8" cy="17" r="2.6" /></svg>
     </button>
     <div id="menu" popover>
+      <div id="stepper" role="group" aria-labelledby="count-label">
+        <span id="count-label"></span>
+        <button id="fewer" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /></svg></button>
+        <span id="count" aria-live="polite"></span>
+        <button id="more" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14" /></svg></button>
+      </div>
       <label><span id="sound-label"></span><input id="sound" type="checkbox" role="switch" /></label>
       <label><span id="shake-label"></span><input id="shake" type="checkbox" role="switch" /></label>
       <p id="note" role="status"></p>

@@ -1,6 +1,6 @@
 import './style.css';
 import { startAwake, stayAwake } from './awake';
-import { allowShake, canShake, listen, listenShake } from './input';
+import { allowShake, canShake, listen, listenMotion } from './input';
 import { t } from './i18n';
 import { HOLD_HEIGHT, MAX_DICE } from './limits';
 import { TableScene } from './scene';
@@ -54,11 +54,11 @@ async function start(): Promise<void> {
       sim.release(scoop.vx, scoop.vz);
       scoop = null;
     }
-    const rolling = sim.state === 'rolling';
+    const rolling = sim.state === 'rolling' || sim.state === 'shaken';
     sim.advance(dt);
     scene.render(sim.poses);
     if (rolling && sim.state === 'done') showResult(sim.values);
-    if (sim.state === 'rolling' || sim.state === 'held') frame = requestAnimationFrame(tick);
+    if (sim.state === 'rolling' || sim.state === 'shaken' || sim.state === 'held') frame = requestAnimationFrame(tick);
   };
 
   /** With reduced motion the dice are simply shown where they come to rest. */
@@ -147,7 +147,15 @@ async function start(): Promise<void> {
   const startShake = async () => {
     if (shaking || !(await allowShake())) return shaking;
     shaking = true;
-    listenShake(() => { if (settings.shake && ready()) throwAnywhere(); });
+    listenMotion((push, tilt) => {
+      if (!settings.shake || ui.menu.matches(':popover-open')) return;
+      if (calm.matches) {
+        if (ready() && Math.hypot(push.x, push.y, push.z) > 17) throwAnywhere();
+      } else if (sim.shake(push, tilt)) {
+        beginThrow();
+        wake();
+      }
+    });
     return true;
   };
   ui.shake.closest('label')!.hidden = !canShake;

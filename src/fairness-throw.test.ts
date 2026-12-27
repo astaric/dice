@@ -2,4 +2,8 @@ import { it } from 'vitest';
 import { expectFair } from './test/fairness';
 
 // In its own file so that Vitest runs the slow fairness checks side by side.
-it('is fair with a normal throw', () => expectFair(12));
+it('is fair with a normal throw', () => expectFair((sim) => {
+  sim.grab(0, 3);
+  sim.release(0, -12);
+  sim.finish();
+}));

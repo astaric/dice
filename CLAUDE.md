@@ -5,14 +5,16 @@ Dice: throw 1–6 realistic 3D dice in the browser. Vite + TypeScript, Three.js 
 ## Commands
 
 - `npm run dev`: dev server on port 5175 (strict, exposed on the LAN so a phone can connect). Also `dev` in `.claude/launch.json`.
+- `npm run dev:phone`: the same over HTTPS on port 5176, with a self-signed certificate the phone warns about once. Needed to try shaking and the wake lock on a phone, without deploying.
 - `npm test`: Vitest. The fairness checks are slow, so each is in its own file to run in parallel.
 - `npm run build`: `tsc --noEmit && vite build`. `npm run preview` serves the result.
 - `?lang=sl` / `?lang=en` overrides the browser's language. In dev, `window.__dice` has `sim` and `scene`.
 
 ## Architecture
 
-- `src/sim.ts`: all physics and throw state (`ready`, `held`, `rolling`, `done`), no rendering, so it is tested headless. One unit is the side of a die.
+- `src/sim.ts`: all physics and throw state (`ready`, `held`, `shaken`, `rolling`, `done`), no rendering, so it is tested headless. One unit is the side of a die.
 - **Fairness:** a throw starts from a uniformly random orientation (`crypto.getRandomValues`), and the result is read from the face that ends up on top (`src/faces.ts`). Never pick a value first or turn a die to match one. A tilted or stacked die is knocked loose and rolls again. After changing the physics, run the tests.
+- **Shaking:** the tray is fixed to the phone. `src/motion.ts` turns sensor readings into table axes (iPhone and Android report opposite signs), and `sim.shake()` applies them as forces in the `shaken` state. When the phone calms down, the tilt fades out and the dice settle as after any throw. `SHAKE_*` in `sim.ts` tune the feel.
 - `src/scene.ts`: tray, dice and lights; textures are drawn in code. `layout()` fits the tray into the `#tray` element, so CSS decides where it goes, and the simulation takes its table size from it.
 - `src/main.ts` wires it together and draws only while something moves. The physics is imported dynamically so that the table shows first; keep `sim.ts` out of static imports (shared constants are in `src/limits.ts`).
 - `src/input.ts` (tap, flick, keys, shake), `src/ui.ts` + `index.html` + `src/style.css` (the overlay), `src/i18n.ts` (all text, Slovene and English), `src/sfx.ts` (synthesised knocks), `src/settings.ts`, `src/awake.ts` (keeps the screen on while the page is in view, until 10 minutes pass without a throw; needs HTTPS).

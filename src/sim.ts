@@ -5,14 +5,26 @@ import { HOLD_HEIGHT } from './limits';
 
 export interface Vec { x: number; y: number; z: number }
 export interface Pose { p: Vec; q: Quat }
-/** ready: lined up, never thrown. held: in the hand. rolling: on the table. done: at rest and read. */
-export type State = 'ready' | 'held' | 'rolling' | 'done';
+/** ready: lined up, never thrown. held: in the hand. shaken: rattling with the phone. rolling: on the table. done: at rest and read. */
+export type State = 'ready' | 'held' | 'shaken' | 'rolling' | 'done';
 
 export const MAX_SPEED = 32;
 const STEP = 1 / 120;
 const GRAVITY = 45;
 const ROUND = 0.1;
 const SPACING = 1.5;
+
+/** Phone acceleration (m/s²) that starts a shake, and that keeps it going. */
+const SHAKE_START = 14;
+const SHAKE_KEEP = 5;
+/** Seconds without real shaking until the dice are left to settle. */
+const SHAKE_END = 0.3;
+/** Table units per metre. Gravity is slowed down to look right on screen; shaking needs more, or the dice would barely leave the felt. */
+const TILT_SCALE = GRAVITY / 9.8;
+const SHAKE_SCALE = 20;
+const MAX_FORCE = 700;
+const MAX_SHAKE_SPEED = 45;
+const NO_FORCE: Vec = { x: 0, y: 0, z: 0 };
 
 /** Uniform in [0, 1) from the browser's cryptographic source. */
 export function cryptoRandom(): number {
@@ -35,6 +47,11 @@ export class DiceSim {
   private left = 0;
   private still = 0;
   private rolled = 0;
+  /** Latest phone motion in table axes (m/s²): the push the dice feel, and gravity. */
+  private push = NO_FORCE;
+  private tilt = NO_FORCE;
+  private calm = 0;
+  private silent = 0;
 
   static async create(hx: number, hz: number, random = cryptoRandom): Promise<DiceSim> {
     await RAPIER.init();
@@ -84,7 +101,7 @@ export class DiceSim {
     this.buildWalls();
     const outside = this.poses.some(({ p }) => Math.abs(p.x) > hx - 0.7 || Math.abs(p.z) > hz - 0.7);
     if (!outside) return;
-    if (this.state === 'rolling') {
+    if (this.state === 'rolling' || this.state === 'shaken') {
       this.grab(0, 0);
       this.release(0, 0);
     } else if (this.state !== 'held') this.lineUp();
@@ -122,12 +139,41 @@ export class DiceSim {
     this.still = this.rolled = this.left = 0;
   }
 
+  /**
+   * Feeds in the phone's motion, in table axes and m/s². A hard enough push starts a shake: the tray moves with the
+   * phone and the dice are thrown about in it until the phone calms down. Returns true when a shake starts.
+   */
+  shake(push: Vec, tilt: Vec): boolean {
+    const strength = Math.hypot(push.x, push.y, push.z);
+    const starts = this.state !== 'shaken' && this.state !== 'held' && strength > SHAKE_START;
+    if (starts) {
+      const resting = this.state !== 'rolling';
+      this.bodies.forEach((b, i) => {
+        if (!resting) return;
+        // Hard shaking pins dice to a wall, where they slide without turning over. So, as with any throw, each one
+        // starts from a new random orientation; the jolt hides the change. Raised to keep its corners off the felt.
+        b.setTranslation({ ...this.poses[i].p, y: 0.95 }, true);
+        b.setRotation(this.orientation(), true);
+        b.setLinvel({ x: 0, y: 6 + this.random() * 4, z: 0 }, true);
+        b.setAngvel(this.direction(12 + this.random() * 12), true);
+      });
+      this.state = 'shaken';
+      this.left = 0;
+    }
+    if (this.state !== 'shaken') return false;
+    this.push = push;
+    this.tilt = tilt;
+    this.silent = 0;
+    if (strength > SHAKE_KEEP) this.calm = 0;
+    return starts;
+  }
+
   /** Advances by real time. */
   advance(dt: number): void {
     if (this.state === 'held') this.carry(dt);
-    if (this.state !== 'rolling') return;
+    if (this.state !== 'rolling' && this.state !== 'shaken') return;
     this.left += Math.min(dt, 0.05);
-    while (this.left >= STEP && this.state === 'rolling') {
+    while (this.left >= STEP && (this.state === 'rolling' || this.state === 'shaken')) {
       this.left -= STEP;
       this.step();
     }
@@ -138,7 +184,30 @@ export class DiceSim {
     while (this.state === 'rolling') this.step();
   }
 
+  /** What pulls on the dice now: straight down, or while shaken, the phone's tilt and movement. */
+  private pull(): Vec {
+    if (this.state !== 'shaken') return { x: 0, y: -GRAVITY, z: 0 };
+    this.calm += STEP;
+    this.silent += STEP;
+    if (this.calm >= SHAKE_END) {
+      this.state = 'rolling';
+      this.still = this.rolled = 0;
+      return { x: 0, y: -GRAVITY, z: 0 };
+    }
+    // The tilt fades out as the shake ends, so dice lie flat however the phone is held.
+    const w = 1 - this.calm / SHAKE_END;
+    const push = this.silent < 0.1 ? this.push : NO_FORCE;
+    const k = SHAKE_SCALE * Math.min(1, MAX_FORCE / (SHAKE_SCALE * Math.max(1, Math.hypot(push.x, push.y, push.z))));
+    return {
+      x: this.tilt.x * TILT_SCALE * w + push.x * k,
+      y: this.tilt.y * TILT_SCALE * w - GRAVITY * (1 - w) + push.y * k,
+      z: this.tilt.z * TILT_SCALE * w + push.z * k,
+    };
+  }
+
   private step(): void {
+    const g = this.pull();
+    this.world.gravity = g;
     const before = this.bodies.map((b) => b.linvel());
     this.world.step();
     this.rolled += STEP;
@@ -147,11 +216,17 @@ export class DiceSim {
       const v = b.linvel();
       const w = b.angvel();
       const u = before[i];
-      const knock = Math.hypot(v.x - u.x, v.y - u.y + GRAVITY * STEP, v.z - u.z);
+      const knock = Math.hypot(v.x - u.x - g.x * STEP, v.y - u.y - g.y * STEP, v.z - u.z - g.z * STEP);
       if (knock > 1.5) this.onImpact(knock);
       if (Math.hypot(v.x, v.y, v.z) > 0.08 || Math.hypot(w.x, w.y, w.z) > 0.12) moving = true;
       this.poses[i] = { p: { ...b.translation() }, q: { ...b.rotation() } };
+      const speed = Math.hypot(v.x, v.y, v.z);
+      if (this.state === 'shaken' && speed > MAX_SHAKE_SPEED) {
+        const k = MAX_SHAKE_SPEED / speed;
+        b.setLinvel({ x: v.x * k, y: v.y * k, z: v.z * k }, true);
+      }
     });
+    if (this.state === 'shaken') return;
     this.still = moving ? 0 : this.still + STEP;
     if (this.still < 0.12 && this.rolled < 6) return;
 
@@ -214,7 +289,7 @@ export class DiceSim {
       );
     this.walls = [
       box(hx + 4, 2, hz + 4, 0, -2, 0, 0.3, 0.7),
-      box(hx + 4, 2, hz + 4, 0, 11, 0, 0.1, 0.1),
+      box(hx + 4, 2, hz + 4, 0, 7, 0, 0.3, 0.1), // the glass: dice rattle against it when shaken
       box(2, 9, hz + 4, hx + 2, 4, 0, 0.5, 0.2),
       box(2, 9, hz + 4, -hx - 2, 4, 0, 0.5, 0.2),
       box(hx + 4, 9, 2, 0, 4, hz + 2, 0.5, 0.2),

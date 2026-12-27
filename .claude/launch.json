@@ -2,6 +2,7 @@
   "version": "0.0.1",
   "configurations": [
     { "name": "dev", "runtimeExecutable": "npm", "runtimeArgs": ["run", "dev"], "port": 5175 },
+    { "name": "phone", "runtimeExecutable": "npm", "runtimeArgs": ["run", "dev:phone"], "port": 5176, "url": "https://localhost:5176" },
     { "name": "preview", "runtimeExecutable": "npm", "runtimeArgs": ["run", "preview", "--", "--port", "4175", "--strictPort"], "port": 4175 }
   ]
 }

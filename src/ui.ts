@@ -23,13 +23,14 @@ export function translate(): void {
   ui.fewer.setAttribute('aria-label', t.fewer);
   ui.more.setAttribute('aria-label', t.more);
   ui.throwButton.textContent = t.throw;
+  $('count-label').textContent = t.count;
   $('sound-label').textContent = t.sound;
   $('shake-label').textContent = t.shake;
   $('history').setAttribute('aria-label', t.history);
 }
 
 export function showCount(n: number): void {
-  $('count').textContent = `${n} ${t.dice(n)}`;
+  $('count').textContent = String(n);
   ui.fewer.disabled = n === 1;
   ui.more.disabled = n === MAX_DICE;
 }
