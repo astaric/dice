@@ -1,10 +1,12 @@
 import { expect } from 'vitest';
+import { traySize } from '../limits';
 import { DiceSim } from '../sim';
 import { seeded } from './seeded';
 
 /** Throws six dice 1500 times and checks that all six values come up equally often. */
 export async function expectFair(speed: number): Promise<void> {
-  const sim = await DiceSim.create(3.2, 4.8, seeded(7));
+  const { hx, hz } = traySize(6, 0.64);
+  const sim = await DiceSim.create(hx, hz, seeded(7));
   sim.setCount(6);
   const counts = [0, 0, 0, 0, 0, 0];
   const throws = 1500;

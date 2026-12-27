@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { Quaternion, Vector3 } from 'three';
 import { readTop, SIDE_VALUES } from './faces';
+import { traySize } from './limits';
 import { DiceSim, MAX_SPEED } from './sim';
 import { seeded } from './test/seeded';
 
-const TABLES = [[3.2, 4.8], [5.4, 2.9]] as const;
+/** Narrowest, square and widest tray. */
+const RATIOS = [0.64, 1, 2];
 
 describe('reading a die', () => {
   it('reads all 24 flat orientations', () => {
@@ -29,9 +31,11 @@ describe('reading a die', () => {
 describe('throwing', () => {
   it('always settles flat on the table, for any count, direction and speed', async () => {
     const random = seeded(1);
-    for (const [hx, hz] of TABLES) {
-      const sim = await DiceSim.create(hx, hz, random);
+    for (const ratio of RATIOS) {
+      const sim = await DiceSim.create(3, 3, random);
       for (let n = 1; n <= 6; n++) {
+        const { hx, hz } = traySize(n, ratio);
+        sim.resize(hx, hz);
         sim.setCount(n);
         for (let t = 0; t < 40; t++) {
           const a = random() * 2 * Math.PI;
@@ -53,7 +57,8 @@ describe('throwing', () => {
   });
 
   it('comes to rest in a reasonable time', async () => {
-    const sim = await DiceSim.create(3.2, 4.8, seeded(3));
+    const { hx, hz } = traySize(6, 0.64);
+    const sim = await DiceSim.create(hx, hz, seeded(3));
     sim.setCount(6);
     const times: number[] = [];
     for (let t = 0; t < 200; t++) {

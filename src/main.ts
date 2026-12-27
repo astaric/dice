@@ -1,4 +1,5 @@
 import './style.css';
+import { startAwake, stayAwake } from './awake';
 import { allowShake, canShake, listen, listenShake } from './input';
 import { t } from './i18n';
 import { HOLD_HEIGHT, MAX_DICE } from './limits';
@@ -12,10 +13,12 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 translate();
 showCount(settings.count);
+startAwake();
 
 async function start(): Promise<void> {
   const scene = new TableScene(ui.canvas);
-  scene.layout(ui.tray.getBoundingClientRect());
+  const layout = () => scene.layout(ui.tray.getBoundingClientRect(), settings.count);
+  layout();
   scene.render([]);
 
   // The physics is the largest download, so the table is on screen before it arrives.
@@ -69,9 +72,14 @@ async function start(): Promise<void> {
 
   const ready = () => sim.state === 'ready' || sim.state === 'done';
 
+  const beginThrow = () => {
+    showRolling();
+    stayAwake();
+  };
+
   /** Throws from the near edge towards a point on the table. */
   const throwAt = (x: number, z: number) => {
-    showRolling();
+    beginThrow();
     sim.grab(x * 0.3, scene.hz);
     const dz = Math.min(z - scene.hz, -2);
     const dx = x * 0.7;
@@ -91,7 +99,7 @@ async function start(): Promise<void> {
     },
     grab: (x, y) => {
       const p = scene.pick(x, y, HOLD_HEIGHT);
-      showRolling();
+      beginThrow();
       sim.grab(p.x, p.z);
       wake();
     },
@@ -114,7 +122,9 @@ async function start(): Promise<void> {
     settings.count = n;
     saveSettings(settings);
     scoop = null;
+    layout();
     sim.setCount(n);
+    sim.resize(scene.hx, scene.hz);
     scene.setCount(n);
     scene.render(sim.poses);
     showCount(n);
@@ -152,7 +162,7 @@ async function start(): Promise<void> {
   if (canShake && settings.shake) window.addEventListener('pointerup', () => void startShake(), { once: true });
 
   new ResizeObserver(() => {
-    scene.layout(ui.tray.getBoundingClientRect());
+    layout();
     sim.resize(scene.hx, scene.hz);
     scene.render(sim.poses);
   }).observe(ui.tray);

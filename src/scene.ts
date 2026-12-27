@@ -3,11 +3,10 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { SIDE_VALUES } from './faces';
+import { traySize } from './limits';
 import type { Pose } from './sim';
 
-const TRAY_AREA = 62;
-const RIM = 0.55;
-const RIM_HEIGHT = 0.8;
+const RIM_HEIGHT = 0.7;
 const TILT = 0.2;
 
 function canvas(size: number, draw: (g: CanvasRenderingContext2D, size: number) => void): HTMLCanvasElement {
@@ -131,6 +130,8 @@ export class TableScene {
   /** Half the inside of the tray. */
   hx = 3;
   hz = 4;
+  /** Width of the wooden rim. */
+  private rimWidth = 0.5;
 
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
@@ -192,15 +193,17 @@ export class TableScene {
     this.scene.add(wood, this.felt, this.rim, this.lamp, this.lamp.target, new THREE.HemisphereLight('#ffe9cc', '#2a1a10', 0.35));
   }
 
-  /** Fits the tray into `area` (page pixels). Its proportions follow the space available. */
-  layout(area: DOMRect): void {
+  /** Fits a tray for `count` dice into `area` (page pixels). Its proportions follow the space available. */
+  layout(area: DOMRect, count: number): void {
     const w = window.innerWidth;
     const h = window.innerHeight;
     this.renderer.setSize(w, h, false);
 
-    const ratio = Math.min(2, Math.max(0.55, area.width / Math.max(1, area.height)));
-    this.hx = Math.sqrt(TRAY_AREA * ratio) / 2;
-    this.hz = TRAY_AREA / (this.hx * 4);
+    const { hx, hz } = traySize(count, area.width / Math.max(1, area.height));
+    this.hx = hx;
+    this.hz = hz;
+    // In proportion to the tray, so the rim looks the same for any number of dice.
+    this.rimWidth = Math.sqrt(hx * hz) * 0.14;
     this.buildTray();
 
     // Back the camera off until every corner of the rim is inside the area, then slide the picture over to it.
@@ -214,7 +217,7 @@ export class TableScene {
       cam.updateMatrixWorld();
       const box = new THREE.Box2();
       for (const sx of [-1, 1]) for (const sz of [-1, 1]) for (const y of [0, RIM_HEIGHT]) {
-        const v = new THREE.Vector3(sx * (this.hx + RIM + 0.1), y, sz * (this.hz + RIM + 0.1)).project(cam);
+        const v = new THREE.Vector3(sx * (this.hx + this.rimWidth + 0.1), y, sz * (this.hz + this.rimWidth + 0.1)).project(cam);
         box.expandByPoint(new THREE.Vector2(((v.x + 1) / 2) * w, ((1 - v.y) / 2) * h));
       }
       return box;
@@ -263,12 +266,12 @@ export class TableScene {
   }
 
   private buildTray(): void {
-    const { hx, hz } = this;
+    const { hx, hz, rimWidth: rim } = this;
     const inner = 0.3;
     this.felt.geometry.dispose();
     this.felt.geometry = new THREE.ShapeGeometry(roundedRect(new THREE.Shape(), hx + 0.1, hz + 0.1, inner));
-    const bevel = 0.12;
-    const shape = roundedRect(new THREE.Shape(), hx + RIM - bevel, hz + RIM - bevel, inner + RIM);
+    const bevel = 0.1;
+    const shape = roundedRect(new THREE.Shape(), hx + rim - bevel, hz + rim - bevel, inner + rim);
     shape.holes.push(roundedRect(new THREE.Path(), hx + bevel, hz + bevel, inner));
     this.rim.geometry.dispose();
     this.rim.geometry = new THREE.ExtrudeGeometry(shape, {
