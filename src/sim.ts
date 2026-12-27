@@ -2,6 +2,7 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import { readTop, type Quat } from './faces';
 import { HOLD_HEIGHT } from './limits';
+import { cryptoRandom } from './random';
 
 export interface Vec { x: number; y: number; z: number }
 export interface Pose { p: Vec; q: Quat }
@@ -25,11 +26,6 @@ const SHAKE_SCALE = 20;
 const MAX_FORCE = 700;
 const MAX_SHAKE_SPEED = 45;
 const NO_FORCE: Vec = { x: 0, y: 0, z: 0 };
-
-/** Uniform in [0, 1) from the browser's cryptographic source. */
-export function cryptoRandom(): number {
-  return crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32;
-}
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 

@@ -46,3 +46,8 @@ export function knock(strength: number): void {
   body.start(now);
   body.stop(now + 0.09);
 }
+
+/** The arrow passing a line between two sectors. */
+export function tick(): void {
+  knock(0.08);
+}

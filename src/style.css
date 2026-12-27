@@ -40,6 +40,10 @@ body {
   padding-top: 8px;
 }
 
+#spinner { position: absolute; inset: 0; }
+#spinner[hidden] { display: none; }
+#spinner svg { display: block; width: 100%; height: 100%; filter: drop-shadow(0 10px 18px rgb(0 0 0 / 0.55)); }
+
 /* The readout keeps its size in every state, so the tray never moves. */
 #readout { display: grid; justify-items: center; align-content: center; height: 156px; text-align: center; }
 #readout > * { transition: opacity 0.2s; }
@@ -101,17 +105,18 @@ button svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke
   box-shadow: 0 12px 40px rgb(0 0 0 / 0.55), inset 0 0 0 1px rgb(255 225 185 / 0.14);
 }
 #stepper { display: flex; align-items: center; min-height: 52px; }
+#stepper[hidden] { display: none; }
 #count-label { flex: 1; }
 #stepper button { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 22px; background: rgb(255 225 185 / 0.1); }
 #stepper button:disabled { opacity: 0.3; cursor: default; }
 #count { min-width: 2.2em; text-align: center; font-size: 20px; font-variant-numeric: tabular-nums; }
-#styles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 0 0 6px; border: 0; }
-#styles legend { padding: 6px 0 8px; }
-#menu #styles label { justify-content: center; min-height: 40px; }
-#styles input { position: absolute; opacity: 0; }
-#styles span { align-self: stretch; flex: 1; display: grid; place-items: center; border-radius: 12px; background: rgb(255 225 185 / 0.1); font-size: 15px; }
-#styles input:checked + span { background: #2f8a5c; }
-#styles input:focus-visible + span { outline: 3px solid #ffc46b; outline-offset: 2px; }
+#modes { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px; padding: 0 0 6px; border: 0; }
+#modes legend { padding: 6px 0 8px; }
+#menu #modes label { justify-content: center; min-height: 40px; }
+#modes input { position: absolute; opacity: 0; }
+#modes span { align-self: stretch; flex: 1; display: grid; place-items: center; border-radius: 12px; background: rgb(255 225 185 / 0.1); font-size: 15px; }
+#modes input:checked + span { background: #2f8a5c; }
+#modes input:focus-visible + span { outline: 3px solid #ffc46b; outline-offset: 2px; }
 #menu label { display: flex; align-items: center; justify-content: space-between; min-height: 48px; cursor: pointer; }
 #menu label[hidden] { display: none; }
 #note:empty { display: none; }

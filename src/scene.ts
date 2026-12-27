@@ -310,6 +310,11 @@ export class TableScene {
     cam.updateMatrixWorld();
   }
 
+  /** The spinner lies on the bare table. */
+  showTray(shown: boolean): void {
+    this.felt.visible = this.rim.visible = shown;
+  }
+
   setDice(n: number, style: DiceStyle): void {
     while (this.dice.length > n) this.scene.remove(this.dice.pop()!);
     while (this.dice.length < n) {

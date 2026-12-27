@@ -16,7 +16,7 @@
   </head>
   <body>
     <canvas id="scene" aria-hidden="true"></canvas>
-    <div id="tray"></div>
+    <div id="tray"><div id="spinner" hidden></div></div>
     <main id="panel" data-view="loading">
       <div id="readout">
         <p id="hint"></p>
@@ -38,11 +38,12 @@
         <span id="count" aria-live="polite"></span>
         <button id="more" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14" /></svg></button>
       </div>
-      <fieldset id="styles">
-        <legend id="style-label"></legend>
-        <label><input type="radio" name="style" value="ivory" /><span></span></label>
-        <label><input type="radio" name="style" value="colours" /><span></span></label>
-        <label><input type="radio" name="style" value="catan" /><span></span></label>
+      <fieldset id="modes">
+        <legend id="mode-label"></legend>
+        <label><input type="radio" name="mode" value="ivory" /><span></span></label>
+        <label><input type="radio" name="mode" value="colours" /><span></span></label>
+        <label><input type="radio" name="mode" value="catan" /><span></span></label>
+        <label><input type="radio" name="mode" value="spinner" /><span></span></label>
       </fieldset>
       <label><span id="sound-label"></span><input id="sound" type="checkbox" role="switch" /></label>
       <label><span id="shake-label"></span><input id="shake" type="checkbox" role="switch" /></label>

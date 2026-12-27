@@ -2,24 +2,34 @@ import './style.css';
 import { startAwake, stayAwake } from './awake';
 import { allowShake, canShake, listen, listenMotion } from './input';
 import { t } from './i18n';
-import { CATAN_DICE, HOLD_HEIGHT, MAX_DICE, type DiceStyle } from './limits';
+import { CATAN_DICE, HOLD_HEIGHT, MAX_DICE, type Mode } from './limits';
 import { TableScene } from './scene';
 import { loadSettings, saveSettings } from './settings';
-import { knock, unlockAudio } from './sfx';
-import { clearHistory, showCount, showFailure, showHint, showNote, showResult, showRolling, translate, ui } from './ui';
+import { knock, tick as click, unlockAudio } from './sfx';
+import { clearHistory, showFailure, showHint, showMode, showNote, showResult, showRolling, showSpin, translate, ui } from './ui';
+import { createSpinner } from './spinnerView';
 
 const settings = loadSettings();
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
 translate();
-showCount(settings.count, settings.style);
+showMode(settings.count, settings.mode);
 startAwake();
 
-const diceCount = () => (settings.style === 'catan' ? CATAN_DICE : settings.count);
+const spinning = () => settings.mode === 'spinner';
+// The spinner has no dice; the hidden tray is laid out as for one.
+const diceCount = () => (spinning() ? 1 : settings.mode === 'catan' ? CATAN_DICE : settings.count);
 
 async function start(): Promise<void> {
   const scene = new TableScene(ui.canvas);
   const layout = () => scene.layout(ui.tray.getBoundingClientRect(), diceCount());
+  const spinnerElement = document.getElementById('spinner')!;
+  /** Shows the dice tray or the spinner. */
+  const setTable = () => {
+    scene.showTray(!spinning());
+    spinnerElement.hidden = !spinning();
+  };
+  setTable();
   layout();
   scene.render([]);
 
@@ -27,9 +37,10 @@ async function start(): Promise<void> {
   const { DiceSim } = await import('./sim');
   const sim = await DiceSim.create(scene.hx, scene.hz);
   sim.setCount(diceCount());
-  scene.setDice(diceCount(), settings.style);
+  const setDice = () => scene.setDice(settings.mode === 'spinner' ? 0 : diceCount(), settings.mode === 'spinner' ? 'ivory' : settings.mode);
+  setDice();
   scene.render(sim.poses);
-  showHint();
+  showHint(settings.mode);
 
   let frame = 0;
   let previous = 0;
@@ -59,7 +70,7 @@ async function start(): Promise<void> {
     const rolling = sim.state === 'rolling' || sim.state === 'shaken';
     sim.advance(dt);
     scene.render(sim.poses);
-    if (rolling && sim.state === 'done') showResult(sim.values, settings.style);
+    if (rolling && sim.state === 'done' && settings.mode !== 'spinner') showResult(sim.values, settings.mode);
     if (sim.state === 'rolling' || sim.state === 'shaken' || sim.state === 'held') frame = requestAnimationFrame(tick);
   };
 
@@ -69,10 +80,15 @@ async function start(): Promise<void> {
     if (!calm.matches) return;
     sim.finish();
     scene.render(sim.poses);
-    showResult(sim.values, settings.style);
+    if (settings.mode !== 'spinner') showResult(sim.values, settings.mode);
   };
 
-  const ready = () => sim.state === 'ready' || sim.state === 'done';
+  const spinner = createSpinner(spinnerElement, {
+    onTick: () => { if (settings.sound && !calm.matches) click(); },
+    onStop: showSpin,
+  });
+
+  const ready = () => (spinning() ? !spinner.busy : sim.state === 'ready' || sim.state === 'done');
 
   const beginThrow = () => {
     showRolling();
@@ -91,25 +107,36 @@ async function start(): Promise<void> {
     scoop = { left: 0.2, vx: dx * speed, vz: dz * speed };
     wake();
   };
-  const throwAnywhere = () => throwAt((Math.random() - 0.5) * scene.hx, -scene.hz * 0.5);
+  const throwAnywhere = () => {
+    if (!spinning()) return throwAt((Math.random() - 0.5) * scene.hx, -scene.hz * 0.5);
+    beginThrow();
+    spinner.spin(900 + Math.random() * 900, calm.matches);
+  };
 
   listen(ui.canvas, {
     ready: () => ready() && !ui.menu.matches(':popover-open'),
     tap: (x, y) => {
+      if (spinning()) return throwAnywhere();
       const p = scene.pick(x, y, 0);
       throwAt(Math.max(-scene.hx, Math.min(scene.hx, p.x)), p.z);
     },
     grab: (x, y) => {
+      if (spinning()) {
+        beginThrow();
+        return spinner.grab(x, y);
+      }
       const p = scene.pick(x, y, HOLD_HEIGHT);
       beginThrow();
       sim.grab(p.x, p.z);
       wake();
     },
     drag: (x, y) => {
+      if (spinning()) return spinner.drag(x, y);
       const p = scene.pick(x, y, HOLD_HEIGHT);
       sim.moveHold(p.x, p.z);
     },
     flick: (from, to, seconds) => {
+      if (spinning()) return spinner.flick(from, to, seconds, calm.matches);
       const a = scene.pick(from.x, from.y, HOLD_HEIGHT);
       const b = scene.pick(to.x, to.y, HOLD_HEIGHT);
       release((b.x - a.x) / seconds, (b.z - a.z) / seconds);
@@ -119,29 +146,31 @@ async function start(): Promise<void> {
   });
   ui.throwButton.addEventListener('click', () => { if (ready()) throwAnywhere(); });
 
-  /** Lines up a fresh set after the number or kind of dice has changed. */
-  const newDice = () => {
+  /** Lines up a fresh set after the number of dice or the game has changed. */
+  const newGame = () => {
     saveSettings(settings);
     scoop = null;
+    spinner.stop();
+    setTable();
     layout();
     sim.setCount(diceCount());
     sim.resize(scene.hx, scene.hz);
-    scene.setDice(diceCount(), settings.style);
+    setDice();
     scene.render(sim.poses);
-    showCount(settings.count, settings.style);
+    showMode(settings.count, settings.mode);
     clearHistory();
-    showHint();
+    showHint(settings.mode);
   };
   const setCount = (n: number) => {
     if (n < 1 || n > MAX_DICE || n === settings.count) return;
     settings.count = n;
-    newDice();
+    newGame();
   };
-  for (const input of ui.styles) {
-    input.checked = input.value === settings.style;
+  for (const input of ui.modes) {
+    input.checked = input.value === settings.mode;
     input.addEventListener('change', () => {
-      settings.style = input.value as DiceStyle;
-      newDice();
+      settings.mode = input.value as Mode;
+      newGame();
     });
   }
   ui.fewer.addEventListener('click', () => setCount(settings.count - 1));
@@ -162,7 +191,7 @@ async function start(): Promise<void> {
     shaking = true;
     listenMotion((push, tilt) => {
       if (!settings.shake || ui.menu.matches(':popover-open')) return;
-      if (calm.matches) {
+      if (calm.matches || spinning()) {
         if (ready() && Math.hypot(push.x, push.y, push.z) > 17) throwAnywhere();
       } else if (sim.shake(push, tilt)) {
         beginThrow();
