@@ -23,12 +23,12 @@ export function sectorAt(angle: number): Sector {
  */
 export function planSpin(from: number, speed: number, random: () => number): Spin {
   const direction = speed < 0 ? -1 : 1;
-  const turns = 3 + Math.min(4, Math.floor(Math.abs(speed) / 500));
+  const turns = 2 + Math.min(3, Math.floor(Math.abs(speed) / 700));
   let end: number;
   do end = random() * 360;
   while (Math.min(end % SECTOR_ANGLE, SECTOR_ANGLE - (end % SECTOR_ANGLE)) < LINE_MARGIN);
   const rest = mod(direction * (end - from));
-  return { from, to: from + direction * (turns * 360 + rest), seconds: 2 + turns * 0.3 };
+  return { from, to: from + direction * (turns * 360 + rest), seconds: 0.8 + turns * 0.2 };
 }
 
 /** The arrow `t` seconds into a spin, slowing down as it goes. */
