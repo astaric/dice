@@ -1,4 +1,5 @@
 import { expect } from 'vitest';
+import { boardLayout, furnitureFor } from '../src/board';
 import { traySize } from '../src/limits';
 import { DiceSim } from '../src/sim';
 import { seeded } from '../src/test/seeded';
@@ -6,8 +7,9 @@ import { seeded } from '../src/test/seeded';
 /** Makes 1500 throws of six dice and checks that all values come up equally often and do not depend on the last throw. */
 export async function expectFair(throwDice: (sim: DiceSim, random: () => number) => void): Promise<void> {
   const random = seeded(7);
-  const { hx, hz } = traySize(6, 0.64);
+  const { hx, hz } = traySize(6, 402 / 874);
   const sim = await DiceSim.create(hx, hz, random);
+  sim.resize(hx, hz, furnitureFor(402, 874, hz, boardLayout(402, 874, { top: 62, right: 0, bottom: 34, left: 0 }, 0)));
   sim.setCount(6);
   const counts = [0, 0, 0, 0, 0, 0];
   const throws = 1500;

@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { Quaternion, Vector3 } from 'three';
+import { boardLayout, furnitureFor } from './board';
 import { readTop, SIDE_VALUES } from './faces';
 import { traySize } from './limits';
 import { DiceSim, MAX_SPEED } from './sim';
 import { seeded } from './test/seeded';
 
 /** Narrowest, square and widest tray. */
-const RATIOS = [0.64, 1, 2];
+const RATIOS = [0.46, 1, 2.2];
 
 describe('reading a die', () => {
   it('reads all 24 flat orientations', () => {
@@ -57,7 +58,7 @@ describe('throwing', () => {
   });
 
   it('comes to rest in a reasonable time', async () => {
-    const { hx, hz } = traySize(6, 0.64);
+    const { hx, hz } = traySize(6, 0.46);
     const sim = await DiceSim.create(hx, hz, seeded(3));
     sim.setCount(6);
     const times: number[] = [];
@@ -106,5 +107,38 @@ describe('throwing', () => {
     sim.resize(3.2, 3);
     expect(sim.values).toEqual(before);
     for (const { p } of sim.poses) expect(Math.abs(p.x)).toBeLessThan(3.2);
+  });
+
+  it('keeps dice off the scoreboard and the island', async () => {
+    const random = seeded(9);
+    const screens = [
+      { w: 402, h: 874, inset: { top: 62, right: 0, bottom: 34, left: 0 }, angle: 0 },
+      { w: 874, h: 402, inset: { top: 0, right: 62, bottom: 21, left: 62 }, angle: 270 },
+    ];
+    for (const { w, h, inset, angle } of screens) {
+      for (let n = 1; n <= 6; n++) {
+        const { hx, hz } = traySize(n, w / h);
+        const furniture = furnitureFor(w, h, hz, boardLayout(w, h, inset, angle));
+        const sim = await DiceSim.create(hx, hz, random);
+        sim.resize(hx, hz, furniture);
+        sim.setCount(n);
+        for (let t = 0; t < 30; t++) {
+          if (t === 0) sim.toss(hx + 2);
+          else {
+            sim.grab((random() * 2 - 1) * 20, -20);
+            sim.release((random() * 2 - 1) * 20, -MAX_SPEED);
+          }
+          sim.finish();
+          expect(sim.state).toBe('done');
+          for (const { p } of sim.poses) {
+            for (const b of furniture.blocks) {
+              const clear = Math.max(Math.abs(p.x - b.x) - b.hx, Math.abs(p.z - b.z) - b.hz);
+              // A die may sit closer at a rounded edge.
+              expect(clear).toBeGreaterThan(0.2);
+            }
+          }
+        }
+      }
+    }
   });
 });

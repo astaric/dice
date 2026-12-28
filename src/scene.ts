@@ -1,13 +1,15 @@
-// Everything drawn in 3D: a felt tray with a wooden rim on a dark table, and the dice.
+// Everything drawn in 3D: felt that fills the screen (its edges are the walls), or a dark table, and the dice.
 import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { catanEvent, SIDE_VALUES, type CatanEvent } from './faces';
-import { traySize, type DiceStyle } from './limits';
+import { BARE, traySize, type DiceStyle, type Furniture } from './limits';
+import { furnitureFor, type Board } from './board';
 import type { Pose } from './sim';
 
-const RIM_HEIGHT = 0.7;
-const TILT = 0.2;
+const FOV = 26;
+/** Width of the settings icon printed on the felt, in CSS pixels. */
+const PRINT_SIZE = 40;
 
 function canvas(size: number, draw: (g: CanvasRenderingContext2D, size: number) => void): HTMLCanvasElement {
   const c = document.createElement('canvas');
@@ -187,29 +189,36 @@ function woodTexture(base: string, dark: string, light: string, scale: number): 
   return t;
 }
 
-function roundedRect<T extends THREE.Path>(path: T, hx: number, hz: number, r: number): T {
-  path.moveTo(-hx + r, -hz);
-  path.lineTo(hx - r, -hz);
-  path.absarc(hx - r, -hz + r, r, -Math.PI / 2, 0, false);
-  path.lineTo(hx, hz - r);
-  path.absarc(hx - r, hz - r, r, 0, Math.PI / 2, false);
-  path.lineTo(-hx + r, hz);
-  path.absarc(-hx + r, hz - r, r, Math.PI / 2, Math.PI, false);
-  path.lineTo(-hx, -hz + r);
-  path.absarc(-hx + r, -hz + r, r, Math.PI, Math.PI * 1.5, false);
-  return path;
+/** The settings icon: two sliders, printed on the felt so that dice roll over it. */
+function settingsPrint(): THREE.Texture {
+  const t = new THREE.CanvasTexture(canvas(128, (g, s) => {
+    g.scale(s / PRINT_SIZE, s / PRINT_SIZE);
+    g.strokeStyle = g.fillStyle = '#8fbfa5';
+    g.lineWidth = 4;
+    g.lineCap = 'round';
+    for (const [y, knob] of [[12, 26], [28, 14]]) {
+      g.beginPath();
+      g.moveTo(4, y);
+      g.lineTo(36, y);
+      g.stroke();
+      g.beginPath();
+      g.arc(knob, y, 5, 0, Math.PI * 2);
+      g.fill();
+    }
+  }));
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
 }
 
 export class TableScene {
-  /** Half the inside of the tray. */
+  /** Half the width and depth of the table, between the screen edges. */
   hx = 3;
   hz = 4;
-  /** Width of the wooden rim. */
-  private rimWidth = 0.5;
+  furniture: Furniture = BARE;
 
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
-  private camera = new THREE.PerspectiveCamera(26, 1, 1, 200);
+  private camera = new THREE.PerspectiveCamera(FOV, 1, 1, 200);
   private lamp = new THREE.SpotLight('#ffd9a3', 1250, 0, 0.6, 0.75, 2);
   private dice: THREE.Mesh[] = [];
   private dieGeometry = new RoundedBoxGeometry(1, 1, 1, 6, 0.13);
@@ -217,7 +226,7 @@ export class TableScene {
   private materials = new Map<string, THREE.Material[]>();
   private anisotropy: number;
   private felt: THREE.Mesh;
-  private rim: THREE.Mesh;
+  private print: THREE.Mesh;
 
   constructor(private element: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas: element, antialias: true });
@@ -241,21 +250,22 @@ export class TableScene {
     wood.position.y = -0.12;
     wood.receiveShadow = true;
 
+    const felt = feltTexture();
+    felt.repeat.multiplyScalar(120);
     this.felt = new THREE.Mesh(
-      new THREE.BufferGeometry(),
-      new THREE.MeshStandardMaterial({ map: feltTexture(), roughness: 1, envMapIntensity: 0.3 }),
+      new THREE.PlaneGeometry(120, 120),
+      new THREE.MeshStandardMaterial({ map: felt, roughness: 1, envMapIntensity: 0.3 }),
     );
     this.felt.rotation.x = -Math.PI / 2;
     this.felt.receiveShadow = true;
 
-    this.rim = new THREE.Mesh(
-      new THREE.BufferGeometry(),
-      new THREE.MeshPhysicalMaterial({
-        map: woodTexture('#8a5230', '#3f1f0d', '#c98a58', 0.12), roughness: 0.42, clearcoat: 0.35, clearcoatRoughness: 0.35,
-      }),
+    this.print = new THREE.Mesh(
+      new THREE.PlaneGeometry(1, 1),
+      new THREE.MeshStandardMaterial({ map: settingsPrint(), transparent: true, depthWrite: false, roughness: 1 }),
     );
-    this.rim.rotation.x = -Math.PI / 2;
-    this.rim.castShadow = this.rim.receiveShadow = true;
+    this.print.rotation.x = -Math.PI / 2;
+    this.print.position.y = 0.002;
+    this.print.receiveShadow = true;
 
     this.lamp.position.set(-7, 22, -8);
     this.lamp.castShadow = true;
@@ -265,54 +275,45 @@ export class TableScene {
     this.lamp.shadow.bias = -0.0004;
     this.lamp.shadow.normalBias = 0.02;
     this.lamp.shadow.radius = 5;
-    this.scene.add(wood, this.felt, this.rim, this.lamp, this.lamp.target, new THREE.HemisphereLight('#ffe9cc', '#2a1a10', 0.35));
+    this.scene.add(wood, this.felt, this.print, this.lamp, this.lamp.target, new THREE.HemisphereLight('#ffe9cc', '#2a1a10', 0.35));
   }
 
-  /** Fits a tray for `count` dice into `area` (page pixels). Its proportions follow the space available. */
-  layout(area: DOMRect, count: number): void {
-    const w = window.innerWidth;
-    const h = window.innerHeight;
+  /**
+   * Fits the table for `count` dice to the screen. The camera looks straight down, and the walls are where the screen
+   * edges are at the height of the top of a die, so that no die is ever cut off.
+   */
+  layout(count: number, board: Board, settings: DOMRect): void {
+    const w = this.element.clientWidth;
+    const h = this.element.clientHeight;
     this.renderer.setSize(w, h, false);
 
-    const { hx, hz } = traySize(count, area.width / Math.max(1, area.height));
+    const { hx, hz } = traySize(count, w / Math.max(1, h));
     this.hx = hx;
     this.hz = hz;
-    // In proportion to the tray, so the rim looks the same for any number of dice.
-    this.rimWidth = Math.sqrt(hx * hz) * 0.14;
-    this.buildTray();
 
-    // Back the camera off until every corner of the rim is inside the area, then slide the picture over to it.
     const cam = this.camera;
-    cam.clearViewOffset();
     cam.aspect = w / h;
+    cam.position.set(0, 1 + hz / Math.tan(THREE.MathUtils.degToRad(FOV / 2)), 0);
+    cam.up.set(0, 0, -1);
+    cam.lookAt(0, 0, 0);
     cam.updateProjectionMatrix();
-    const measure = (distance: number) => {
-      cam.position.set(0, Math.cos(TILT) * distance, Math.sin(TILT) * distance);
-      cam.lookAt(0, 0, 0);
-      cam.updateMatrixWorld();
-      const box = new THREE.Box2();
-      for (const sx of [-1, 1]) for (const sz of [-1, 1]) for (const y of [0, RIM_HEIGHT]) {
-        const v = new THREE.Vector3(sx * (this.hx + this.rimWidth + 0.1), y, sz * (this.hz + this.rimWidth + 0.1)).project(cam);
-        box.expandByPoint(new THREE.Vector2(((v.x + 1) / 2) * w, ((1 - v.y) / 2) * h));
-      }
-      return box;
-    };
-    let near = 5;
-    let far = 150;
-    for (let i = 0; i < 30; i++) {
-      const mid = (near + far) / 2;
-      const size = measure(mid).getSize(new THREE.Vector2());
-      if (size.x > area.width || size.y > area.height) near = mid;
-      else far = mid;
-    }
-    const centre = measure(far).getCenter(new THREE.Vector2());
-    cam.setViewOffset(w, h, centre.x - (area.left + area.width / 2), centre.y - (area.top + area.height / 2), w, h);
     cam.updateMatrixWorld();
+
+    this.furniture = furnitureFor(w, h, hz, board);
+
+    const x = settings.left + settings.width / 2;
+    const y = settings.top + settings.height / 2;
+    const at = this.pick(x, y, 0);
+    const size = this.pick(x + PRINT_SIZE, y, 0).x - at.x;
+    this.print.position.set(at.x, 0.002, at.z);
+    this.print.scale.set(size, size, 1);
+
+    this.lamp.angle = Math.atan((Math.max(hx, hz) + 3) / 20) + 0.12;
   }
 
   /** The spinner lies on the bare table. */
   showTray(shown: boolean): void {
-    this.felt.visible = this.rim.visible = shown;
+    this.felt.visible = shown;
   }
 
   setDice(n: number, style: DiceStyle): void {
@@ -357,21 +358,5 @@ export class TableScene {
     );
     const hit = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -height), new THREE.Vector3());
     return { x: hit?.x ?? 0, z: hit?.z ?? 0 };
-  }
-
-  private buildTray(): void {
-    const { hx, hz, rimWidth: rim } = this;
-    const inner = 0.3;
-    this.felt.geometry.dispose();
-    this.felt.geometry = new THREE.ShapeGeometry(roundedRect(new THREE.Shape(), hx + 0.1, hz + 0.1, inner));
-    const bevel = 0.1;
-    const shape = roundedRect(new THREE.Shape(), hx + rim - bevel, hz + rim - bevel, inner + rim);
-    shape.holes.push(roundedRect(new THREE.Path(), hx + bevel, hz + bevel, inner));
-    this.rim.geometry.dispose();
-    this.rim.geometry = new THREE.ExtrudeGeometry(shape, {
-      depth: RIM_HEIGHT - bevel, bevelEnabled: true, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 5, curveSegments: 16,
-    });
-    const reach = Math.max(hx, hz) + 3;
-    this.lamp.angle = Math.atan(reach / 20) + 0.12;
   }
 }

@@ -6,7 +6,7 @@ import { CATAN_DICE, HOLD_HEIGHT, MAX_DICE, type Lang, type Mode } from './limit
 import { TableScene } from './scene';
 import { loadSettings, saveSettings } from './settings';
 import { knock, tick as click, unlockAudio } from './sfx';
-import { clearHistory, retranslate, showFailure, showHint, showMode, showNote, showResult, showRolling, showSpin, showUpdate, translate, ui } from './ui';
+import { clearHistory, placeBoard, retranslate, showFailure, showHint, showMode, showNote, showResult, showRolling, showSpin, showUpdate, translate, ui } from './ui';
 import { watchForUpdate } from './update';
 import { createSpinner } from './spinnerView';
 
@@ -27,7 +27,7 @@ const nextFrame = () => new Promise<number>(requestAnimationFrame);
 
 /** Resolves when the tray has kept its place for a moment: an app on an iPhone learns its safe areas a little late. */
 async function layoutSettled(): Promise<void> {
-  const place = () => JSON.stringify([ui.tray.getBoundingClientRect(), window.innerWidth, window.innerHeight]);
+  const place = () => JSON.stringify([placeBoard(), window.innerWidth, window.innerHeight]);
   let last = place();
   const began = performance.now();
   let changed = began;
@@ -51,7 +51,7 @@ async function start(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve));
 
   const scene = new TableScene(ui.canvas);
-  const layout = () => scene.layout(ui.tray.getBoundingClientRect(), diceCount());
+  const layout = () => scene.layout(diceCount(), placeBoard(), ui.gear.getBoundingClientRect());
   const spinnerElement = document.getElementById('spinner')!;
   /** Shows the dice tray or the spinner. */
   const setTable = () => {
@@ -68,6 +68,7 @@ async function start(): Promise<void> {
 
   const { DiceSim } = await physics;
   const sim = await DiceSim.create(scene.hx, scene.hz);
+  sim.resize(scene.hx, scene.hz, scene.furniture);
   sim.setCount(diceCount());
   const setDice = () => scene.setDice(settings.mode === 'spinner' ? 0 : diceCount(), settings.mode === 'spinner' ? 'ivory' : settings.mode);
   showHint(settings.mode);
@@ -188,7 +189,7 @@ async function start(): Promise<void> {
     setTable();
     layout();
     sim.setCount(diceCount());
-    sim.resize(scene.hx, scene.hz);
+    sim.resize(scene.hx, scene.hz, scene.furniture);
     setDice();
     scene.render(sim.poses);
     showMode(settings.count, settings.mode);
@@ -259,11 +260,14 @@ async function start(): Promise<void> {
   });
   if (canShake && settings.shake) window.addEventListener('pointerup', () => void startShake(), { once: true });
 
-  new ResizeObserver(() => {
+  const relayout = () => {
     layout();
-    sim.resize(scene.hx, scene.hz);
+    sim.resize(scene.hx, scene.hz, scene.furniture);
     scene.render(sim.poses);
-  }).observe(ui.tray);
+  };
+  new ResizeObserver(relayout).observe(ui.canvas);
+  // Turning a phone from one side to the other moves the island without changing the size.
+  screen.orientation?.addEventListener('change', relayout);
 
   if (import.meta.env.DEV) Object.assign(window, { __dice: { sim, scene } });
 
@@ -274,8 +278,7 @@ async function start(): Promise<void> {
   if (!spinning() && !calm.matches) {
     opening = true;
     // From beyond the right edge of the screen, level with the middle of the tray.
-    const tray = ui.tray.getBoundingClientRect();
-    sim.toss(scene.pick(window.innerWidth, tray.top + tray.height / 2, HOLD_HEIGHT).x + 1.5);
+    sim.toss(scene.pick(window.innerWidth, window.innerHeight / 2, HOLD_HEIGHT).x + 1.5);
     wake();
   }
   scene.render(sim.poses);

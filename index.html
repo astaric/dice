@@ -21,23 +21,27 @@
     <canvas id="scene" aria-hidden="true"></canvas>
     <div id="tray"><div id="spinner" hidden></div></div>
     <main id="panel" data-view="loading">
+      <svg id="board" aria-hidden="true"><path id="board-shape" /></svg>
       <div id="readout">
         <p id="hint"></p>
         <div id="total" aria-hidden="true"></div>
-        <div id="parts" aria-hidden="true"></div>
-        <div id="event" aria-hidden="true"></div>
+        <div id="details">
+          <div id="parts" aria-hidden="true"></div>
+          <div id="event" aria-hidden="true"></div>
+          <ol id="history"></ol>
+        </div>
       </div>
       <button id="throw" type="button"></button>
-      <ol id="history"></ol>
       <p id="announce" aria-live="polite"></p>
     </main>
+    <!-- How far the notch, island and corners reach in: read by script. -->
+    <div id="insets" aria-hidden="true"></div>
     <div id="update" role="status" hidden>
       <span id="update-text"></span>
       <button id="reload" type="button"></button>
     </div>
-    <button id="gear" type="button" popovertarget="menu">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9" /><circle cx="16" cy="7" r="2.6" /><circle cx="8" cy="17" r="2.6" /></svg>
-    </button>
+    <!-- Its icon is printed on the felt under it (scene.ts). -->
+    <button id="gear" type="button" popovertarget="menu"></button>
     <div id="menu" popover>
       <div id="stepper" role="group" aria-labelledby="count-label">
         <span id="count-label"></span>

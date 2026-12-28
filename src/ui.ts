@@ -1,3 +1,4 @@
+import { boardLayout, type Board } from './board';
 import { catanEvent } from './faces';
 import { lang, t } from './i18n';
 import { CATAN_DICE, MAX_DICE, type DiceStyle, type Mode } from './limits';
@@ -7,6 +8,7 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getEleme
 
 export const ui = {
   canvas: $<HTMLCanvasElement>('scene'),
+  gear: $('gear'),
   tray: $('tray'),
   fewer: $<HTMLButtonElement>('fewer'),
   more: $<HTMLButtonElement>('more'),
@@ -24,6 +26,19 @@ type Result = () => { big: string; line: string; event: { kind: string; text: st
 
 const history: Result[] = [];
 let hintMode: Mode = 'ivory';
+
+/** Draws the scoreboard to suit the screen and returns where it went. */
+export function placeBoard(): Board {
+  const style = getComputedStyle($('insets'));
+  const px = (side: string) => parseFloat(style.getPropertyValue(`padding-${side}`)) || 0;
+  const insets = { top: px('top'), right: px('right'), bottom: px('bottom'), left: px('left') };
+  const board = boardLayout(ui.canvas.clientWidth, ui.canvas.clientHeight, insets, screen.orientation?.angle ?? 0);
+  $('board-shape').setAttribute('d', board.path);
+  const { x, y, width, height } = board.body;
+  Object.assign($('readout').style, { left: `${x}px`, top: `${y}px`, width: `${width}px`, height: `${height}px` });
+  document.documentElement.style.setProperty('--board-bottom', `${y + height}px`);
+  return board;
+}
 
 export function translate(): void {
   document.documentElement.lang = lang;
@@ -106,7 +121,7 @@ function writeResult(): void {
   $('parts').textContent = last?.line ?? '';
   $('event').textContent = last?.event?.text ?? '';
   $('event').dataset.event = last?.event?.kind ?? '';
-  $('history').replaceChildren(...history.slice(-6, -1).map((result) => {
+  $('history').replaceChildren(...history.slice(-5, -1).map((result) => {
     const li = document.createElement('li');
     li.textContent = result().short;
     return li;

@@ -1,7 +1,7 @@
 // The dice physics, with no rendering, so it can be tested headless. One unit is the side of a die.
 import RAPIER from '@dimforge/rapier3d-compat';
 import { readTop, type Quat } from './faces';
-import { HOLD_HEIGHT } from './limits';
+import { BARE, HOLD_HEIGHT, type Furniture } from './limits';
 import { cryptoRandom } from './random';
 
 export interface Vec { x: number; y: number; z: number }
@@ -14,6 +14,8 @@ const STEP = 1 / 120;
 const GRAVITY = 45;
 const ROUND = 0.1;
 const SPACING = 1.5;
+/** Half the thickness of the blocks that round off the corners. */
+const CORNER_DEPTH = 0.5;
 /** Upward speed of dice tossed in from off the screen: enough to clear the rim, not enough to hit the glass. */
 const TOSS_LIFT = 7;
 
@@ -39,6 +41,9 @@ export class DiceSim {
 
   private world = new RAPIER.World({ x: 0, y: -GRAVITY, z: 0 });
   private walls: RAPIER.Collider[] = [];
+  private furniture = BARE;
+  /** Blocks against the right wall, which dice tossed in from there must pass. */
+  private doorway: RAPIER.Collider[] = [];
   private bodies: RAPIER.RigidBody[] = [];
   private hold = { x: 0, z: 0 };
   private spins: Vec[] = [];
@@ -96,12 +101,14 @@ export class DiceSim {
   }
 
   /** Resizes the table. Dice at rest keep their faces; if any would be left outside, they are lined up. */
-  resize(hx: number, hz: number): void {
+  resize(hx: number, hz: number, furniture: Furniture = this.furniture): void {
     this.hx = hx;
     this.hz = hz;
+    this.furniture = furniture;
     this.buildWalls();
-    const outside = this.poses.some(({ p }) => Math.abs(p.x) > hx - 0.7 || Math.abs(p.z) > hz - 0.7);
-    if (!outside) return;
+    const misplaced = this.poses.some(({ p }) => Math.abs(p.x) > hx - 0.45 || Math.abs(p.z) > hz - 0.45
+      || furniture.blocks.some((b) => Math.abs(p.x - b.x) < b.hx + 0.4 && Math.abs(p.z - b.z) < b.hz + 0.4));
+    if (!misplaced) return;
     if (this.state === 'rolling' || this.state === 'shaken') {
       this.grab(0, 0);
       this.release(0, 0);
@@ -122,6 +129,16 @@ export class DiceSim {
     const mx = Math.max(0, this.hx - ((cols - 1) * SPACING) / 2 - 0.9);
     const mz = Math.max(0, this.hz - ((rows - 1) * SPACING) / 2 - 0.9);
     this.hold = { x: clamp(x, -mx, mx), z: clamp(z, -mz, mz) };
+    // Dice must not be let go inside a block: the hand is moved off it, the shorter way towards the middle.
+    const reachX = ((cols - 1) * SPACING) / 2 + 0.9;
+    const reachZ = ((rows - 1) * SPACING) / 2 + 0.9;
+    for (const b of this.furniture.blocks) {
+      const overX = b.hx + reachX - Math.abs(this.hold.x - b.x);
+      const overZ = b.hz + reachZ - Math.abs(this.hold.z - b.z);
+      if (overX <= 0 || overZ <= 0) continue;
+      if (overX < overZ && Math.abs(b.x) > Math.abs(b.z)) this.hold.x -= Math.sign(b.x) * overX;
+      else this.hold.z -= (Math.sign(b.z) || 1) * overZ;
+    }
   }
 
   /** Lets go with the given table velocity (units per second). */
@@ -336,12 +353,35 @@ export class DiceSim {
       box(hx + 4, 9, 2, 0, 4, hz + 2, 0.5, 0.2),
       box(hx + 4, 9, 2, 0, 4, -hz - 2, 0.5, 0.2),
     ];
+    this.doorway = [];
+    for (const b of this.furniture.blocks) {
+      const round = Math.min(b.round, b.hx * 0.9, b.hz * 0.9);
+      const block = this.world.createCollider(
+        RAPIER.ColliderDesc.roundCuboid(b.hx - round, 9, b.hz - round, round)
+          .setTranslation(b.x, 4, b.z).setRestitution(0.5).setFriction(0.2),
+      );
+      this.walls.push(block);
+      if (b.x + b.hx > hx - 0.1) this.doorway.push(block);
+    }
+    // A rounded screen corner is cut off straight, along the tangent of its curve.
+    const r = this.furniture.corner;
+    if (r > 0) for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      const n = Math.SQRT1_2;
+      const turn = Math.atan2(-sz, sx) / 2;
+      this.walls.push(this.world.createCollider(
+        RAPIER.ColliderDesc.cuboid(CORNER_DEPTH, 9, r)
+          .setTranslation(sx * (hx - r + (r + CORNER_DEPTH) * n), 4, sz * (hz - r + (r + CORNER_DEPTH) * n))
+          .setRotation({ x: 0, y: Math.sin(turn), z: 0, w: Math.cos(turn) })
+          .setRestitution(0.5).setFriction(0.2),
+      ));
+    }
     this.setEntering(this.entering);
   }
 
   private setEntering(entering: boolean): void {
     this.entering = entering;
     this.walls[2]?.setEnabled(!entering);
+    for (const block of this.doorway) block.setEnabled(!entering);
   }
 
   /** Uniform over all rotations (Shoemake). */

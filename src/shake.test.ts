@@ -7,7 +7,7 @@ import { playShake } from './test/shaking';
 it('keeps the dice in the tray and always settles, however hard and at whatever tilt', async () => {
   const random = seeded(4);
   const sim = await DiceSim.create(3, 3, random);
-  for (const ratio of [0.64, 2]) for (let n = 1; n <= 6; n++) {
+  for (const ratio of [0.46, 2.2]) for (let n = 1; n <= 6; n++) {
     sim.setCount(n);
     const { hx, hz } = traySize(n, ratio);
     sim.resize(hx, hz);
