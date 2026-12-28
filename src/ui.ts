@@ -1,9 +1,9 @@
-import { sail, startOver, stepBack, stepsLeft } from './barbarians';
+import { sail, startOver, stepBack } from './barbarians';
 import { boardLayout, type Board } from './board';
 import { gateSvg, shipSvg } from './catanArt';
 import { catanEvent, type CatanEvent } from './faces';
 import { lang, t } from './i18n';
-import { CATAN_DICE, MAX_DICE, type DiceStyle, type Mode } from './limits';
+import { CATAN_DICE, MAX_DICE, PLAYERS, PLAYER_COLOURS, type DiceStyle, type Mode, type Player } from './limits';
 import type { Sector } from './spinner';
 import { RESULT_ICONS, type Use } from './spinnerArt';
 
@@ -25,10 +25,10 @@ export const ui = {
 };
 
 /** A result is kept as a function, so that it can be written again in another language. */
-type Result = () => { big: string; spin: Sector | null; used?: Use; event: { kind: CatanEvent; text: string; red: number; left: number } | null; robber?: boolean; spoken: string; short: string };
+type Result = () => { big: string; spin: Sector | null; used?: Use; event: { kind: CatanEvent; text: string; red: number; left: number } | null; player?: Player; robber?: boolean; spoken: string; short: string };
 
 /** A throw as it is printed on the table; in Catan with what the event die showed. A spin is printed as pictures. */
-export interface Past { text: string; mark: CatanEvent | null; red?: number; left?: number; robber?: boolean; spin?: { sector: Sector; used?: Use } }
+export interface Past { text: string; mark: CatanEvent | null; red?: number; left?: number; robber?: boolean; player?: Player; spin?: { sector: Sector; used?: Use } }
 
 const history: Result[] = [];
 /** Notes what was used of the last spin. */
@@ -72,6 +72,11 @@ export function translate(): void {
   $('count-label').textContent = t.count;
   $('mode-label').textContent = t.mode;
   for (const input of ui.modes) input.nextElementSibling!.textContent = t.modes[input.value as Mode];
+  $('players-label').textContent = t.players;
+  for (const [colour, button] of swatches) button.setAttribute('aria-label', t.colours[colour]);
+  $('previous').setAttribute('aria-label', t.previousPlayer);
+  $('next').setAttribute('aria-label', t.nextPlayer);
+  writeTurn();
   $('sound-label').textContent = t.sound;
   $('shake-label').textContent = t.shake;
   $('history').setAttribute('aria-label', t.history);
@@ -90,6 +95,7 @@ export function showMode(n: number, mode: Mode): void {
   ui.fewer.disabled = catan || n === 1;
   ui.more.disabled = catan || n === MAX_DICE;
   ui.stepper.hidden = mode === 'spinner';
+  $('players').hidden = mode !== 'turns';
   ui.throwButton.textContent = mode === 'spinner' ? t.spin : t.throw;
 }
 
@@ -106,16 +112,18 @@ export function showHint(mode: Mode): void {
   hintMode = mode;
   writeHint();
   $('panel').dataset.view = 'hint';
+  writeTurn();
 }
 
 /** While the dice roll the last result fades, so it is never mistaken for the new one. */
 export function showRolling(): void {
   showCorrections(false);
+  // A shake can take over a throw that is still rolling.
+  grow = $('panel').dataset.view !== 'rolling';
   $('panel').dataset.view = 'rolling';
 }
 
-/** `opening` is the throw the app makes by itself, which does not move the barbarians. */
-export function showResult(dice: number[], style: DiceStyle, opening = false): void {
+export function showResult(dice: number[], style: DiceStyle, player?: Player, next?: Player): void {
   // In Catan the third die is not a number: only red and yellow add up.
   const values = style === 'catan' ? dice.slice(0, 2) : [...dice];
   const event = style === 'catan' ? catanEvent(dice[2]) : null;
@@ -124,12 +132,13 @@ export function showResult(dice: number[], style: DiceStyle, opening = false): v
   const robber = style === 'catan' && sum === 7;
   let left = 0;
   if (event === 'ship') {
-    left = opening ? stepsLeft() : sail();
+    left = sail();
     noteLeft = (next) => {
       left = next;
       writeResult();
     };
   }
+  if (next) turn = next;
   show(() => {
     const text = !event ? '' : event === 'ship' ? t.barbarians(left) : t.events[event];
     return {
@@ -137,7 +146,8 @@ export function showResult(dice: number[], style: DiceStyle, opening = false): v
       spin: null,
       event: event ? { kind: event, text, red: values[0], left } : null,
       robber,
-      spoken: t.total(sum, values) + (robber ? `. ${t.robber}` : '') + (text ? `. ${text}` : ''),
+      player,
+      spoken: t.total(sum, values) + (robber ? `. ${t.robber}` : '') + (text ? `. ${text}` : '') + (next ? `. ${t.turn(t.colours[next])}` : ''),
       short: String(sum),
     };
   });
@@ -159,8 +169,9 @@ export function showSpin(sector: Sector): void {
 function show(result: Result): void {
   showCorrections(false);
   history.push(result);
-  writeResult();
   $('panel').dataset.view = 'result';
+  writeTurn();
+  writeResult();
   $('announce').textContent = '';
   requestAnimationFrame(() => { $('announce').textContent = result().spoken; });
 }
@@ -174,15 +185,17 @@ function writeResult(): void {
   writeSpin(last?.spin ?? null, last?.used);
   // Pictures on the board; the words are for the list and for screen readers.
   writeEvent(last?.event ?? null);
+  if ($('panel').dataset.view !== 'rolling') showThrower(last?.player);
   // The current throw too. More than any screen has room for; the print leaves out what does not fit.
   const past = history.slice(-40).map((result) => result());
-  $('history').replaceChildren(...past.map(({ short, event }) => {
+  $('history').replaceChildren(...past.map(({ short, event, player }) => {
     const li = document.createElement('li');
-    li.textContent = event ? `${short}, ${event.text}` : short;
+    li.textContent = [short, event?.text, player && t.colours[player]].filter(Boolean).join(', ');
     return li;
   }));
-  print(past.map(({ short, event, robber, spin, used }) => ({
+  print(past.map(({ short, event, robber, spin, used, player }) => ({
     robber,
+    player,
     text: short,
     mark: event?.kind ?? null,
     red: event?.red,
@@ -212,6 +225,7 @@ function writeEvent(event: ReturnType<Result>['event']): void {
 
 /** The buttons that correct the count of the barbarians, beside the ship in place of the total. */
 function showCorrections(open: boolean): void {
+  if (!open) showArrows(false);
   $('panel').toggleAttribute('data-correcting', open);
   $('event').querySelector('button')?.setAttribute('aria-expanded', String(open));
 }
@@ -232,6 +246,105 @@ for (const [id, apply] of [['step-back', stepBack], ['start-over', startOver]] a
     correct(apply());
     if (e.detail) $(id).blur();
   });
+}
+
+/** Whose turn it is, or null where nobody takes turns, and who comes after them. */
+let turn: Player | null = null;
+let after: Player | null = null;
+/** Set by a throw, until the small die has been sent on its way to the thrower's place. */
+let grow = false;
+
+export function showTurn(player: Player | null, next: Player | null = null): void {
+  turn = player;
+  after = next;
+  $('panel').toggleAttribute('data-turns', !!player);
+  if (!player) showArrows(false);
+  // While the dice roll, it is the thrower's turn.
+  const rolling = $('panel').dataset.view === 'rolling';
+  if (rolling) showThrower(player ?? undefined);
+  writeTurn();
+  if (rolling && grow && player) growDie();
+  grow = false;
+}
+
+/** The total is written on a die of the thrower's colour. */
+function showThrower(player?: Player): void {
+  if (!player) return;
+  $('total').style.setProperty('--player', PLAYERS[player].body);
+  $('total').toggleAttribute('data-light', !PLAYERS[player].dark);
+}
+
+/** The small die is the one who throws next; while the dice roll, the one after the thrower. */
+function writeTurn(): void {
+  const button = $('turn');
+  const player = $('panel').dataset.view === 'rolling' ? after : turn;
+  button.hidden = !player;
+  if (!player) return;
+  button.style.setProperty('--player', PLAYERS[player].body);
+  button.setAttribute('aria-label', t.turn(t.colours[player]));
+}
+
+/** The small die slides left and grows into the thrower's, and the next one appears where it was. */
+function growDie(): void {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const big = $('total').getBoundingClientRect();
+  const button = $('turn').getBoundingClientRect();
+  if (!big.width || !button.width) return;
+  // The small square is 17 wide, 2 in from the right end of its button.
+  const shift = button.right - 2 - 17 / 2 - (big.left + big.width / 2);
+  $('total').animate([{ transform: `translateX(${shift}px) scale(${17 / big.width})` }, { transform: 'none' }], { duration: 350, easing: 'ease-in-out' });
+  $('turn').animate([{ opacity: 0 }, { opacity: 0, offset: 0.6 }, { opacity: 1 }], { duration: 500 });
+}
+
+/** The arrows that correct whose turn it is, in place of the total. */
+function showArrows(open: boolean): void {
+  $('panel').toggleAttribute('data-passing', open);
+  $('turn').setAttribute('aria-expanded', String(open));
+}
+
+/** `pass` is called when the turn is corrected, and returns whose it is then. */
+export function onPass(pass: (by: 1 | -1) => Player): void {
+  for (const [id, by] of [['previous', -1], ['next', 1]] as const) {
+    $(id).addEventListener('click', (e) => {
+      const player = pass(by);
+      showTurn(player);
+      $('announce').textContent = t.turn(t.colours[player]);
+      if (e.detail) $(id).blur();
+    });
+  }
+}
+
+$('turn').addEventListener('click', (e) => {
+  showArrows(!$('panel').hasAttribute('data-passing'));
+  if (e.detail) $('turn').blur();
+});
+
+const swatches = new Map(PLAYER_COLOURS.map((colour) => {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.style.setProperty('--player', PLAYERS[colour].body);
+  button.toggleAttribute('data-light', !PLAYERS[colour].dark);
+  $('players').append(button);
+  return [colour, button];
+}));
+
+/** Numbers the chosen colours in turn order. */
+export function showPlayers(players: Player[]): void {
+  for (const [colour, button] of swatches) {
+    const place = players.indexOf(colour) + 1;
+    button.textContent = place ? String(place) : '';
+    button.setAttribute('aria-pressed', String(place > 0));
+  }
+}
+
+/** `change` gets the players after a tap on a colour: it joins at the end, or leaves. */
+export function onPlayers(players: () => Player[], change: (players: Player[]) => void): void {
+  for (const [colour, button] of swatches) {
+    button.addEventListener('click', () => {
+      const now = players();
+      change(now.includes(colour) ? now.filter((c) => c !== colour) : [...now, colour]);
+    });
+  }
 }
 
 /** The pictures of a spin. Kept while it is the same one, so that a focused button stays. */

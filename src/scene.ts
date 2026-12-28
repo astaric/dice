@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { catanEvent, SIDE_VALUES, type CatanEvent } from './faces';
-import { BARE, traySize, type DiceStyle, type Furniture } from './limits';
+import { BARE, PLAYERS, traySize, type DiceStyle, type Furniture, type Player } from './limits';
 import { furnitureFor, type Board } from './board';
 import { drawEvent, drawGate, drawShip } from './catanArt';
 import { drawScenery, logIcons, type Placed } from './spinnerArt';
@@ -14,6 +14,8 @@ const FOV = 26;
 /** Width of the settings icon printed on the felt, in CSS pixels. */
 const PRINT_SIZE = 40;
 const PRINT_HEIGHT = 64;
+/** Side of the die an earlier throw is written on in turns. */
+const PAST_DIE = 34;
 /** The least space between two earlier throws. */
 const PRINT_GAP = 22;
 /** The ink of a 7 in Catan: brighter than the scoreboard's box (style.css), to show on the felt. */
@@ -52,18 +54,11 @@ interface Look { body: string; pip: [string, string] }
 
 const DARK: [string, string] = ['#2e221a', '#0d0805'];
 const LIGHT: [string, string] = ['#fffaf0', '#e6d8bd'];
-const IVORY: Look = { body: '#f4e4c1', pip: DARK };
-const RED: Look = { body: '#8e0b08', pip: LIGHT };
-const YELLOW: Look = { body: '#e39c00', pip: DARK };
-/** In dice order. Red and yellow come first, as in Catan. */
-const COLOURS: Look[] = [
-  RED,
-  YELLOW,
-  { body: '#1f5fb0', pip: LIGHT },
-  { body: '#23804a', pip: LIGHT },
-  IVORY,
-  { body: '#2b2b30', pip: LIGHT },
-];
+const look = (player: Player): Look => ({ body: PLAYERS[player].body, pip: PLAYERS[player].dark ? LIGHT : DARK });
+const IVORY = look('white');
+const RED = look('red');
+/** The player colour dice of Catan: red, yellow, and the one under the event die's pictures. */
+const CATAN: Look[] = [RED, look('yellow'), look('blue')];
 const GATES: Record<Exclude<CatanEvent, 'ship'>, string> = { trade: '#f0b400', politics: '#1f62c4', science: '#1f8a43' };
 
 /** A face of a die: `paint` draws on the body colour, `relief` draws what is sunk into it, black on white. */
@@ -224,16 +219,16 @@ function drawPast(g: CanvasRenderingContext2D, past: Past[], width: number): voi
   g.textBaseline = 'middle';
   const newest = [...past].reverse().map((entry) => ({ ...entry, icons: entry.spin && logIcons(entry.spin.sector, entry.spin.used) }));
   // As wide as what is seen: the pictures of a spin, or the number, or the picture under it where that is wider.
-  const widths = newest.map(({ text, mark, icons }) => (icons
+  const widths = newest.map(({ text, mark, player, icons }) => (icons
     ? icons.reduce((sum, icon) => sum + icon.width + ICON_GAP, -ICON_GAP)
-    : Math.max(mark ? markWidth(mark) : 0, g.measureText(text).width)));
+    : Math.max(mark ? markWidth(mark) : 0, player ? PAST_DIE : g.measureText(text).width)));
   let count = 0;
   let used = -PRINT_GAP;
   while (count < widths.length && used + PRINT_GAP + widths[count] <= width) used += PRINT_GAP + widths[count++];
   // A full row is spread out to both ends.
   const gap = count < newest.length && count > 1 ? PRINT_GAP + (width - used) / (count - 1) : PRINT_GAP;
   let right = width;
-  newest.slice(0, count).forEach(({ text, mark, red, left: moves, robber, icons }, age) => {
+  newest.slice(0, count).forEach(({ text, mark, red, left: moves, robber, player, icons }, age) => {
     const x = right - widths[age] / 2;
     right -= widths[age] + gap;
     g.globalAlpha = Math.max(0.4, 1 - age * 0.12);
@@ -243,7 +238,20 @@ function drawPast(g: CanvasRenderingContext2D, past: Past[], width: number): voi
       g.globalAlpha = 1;
       g.fillStyle = ROBBER;
     }
-    if (!icons) g.fillText(text, x, y);
+    // In turns the number stands on a die of the thrower's colour, as on the scoreboard. Not faded with age, so that
+    // the colour stays true; ringed, so that green and black show on the felt.
+    if (player) {
+      g.globalAlpha = 1;
+      g.fillStyle = PLAYERS[player].body;
+      g.strokeStyle = ink;
+      g.lineWidth = 1.5;
+      g.beginPath();
+      g.roundRect(x - PAST_DIE / 2, y - PAST_DIE / 2, PAST_DIE, PAST_DIE, 9);
+      g.fill();
+      g.stroke();
+      g.fillStyle = PLAYERS[player].dark ? LIGHT[0] : DARK[0];
+    }
+    if (!icons) g.fillText(text, x, y + (player ? 1 : 0));
     let left = x - widths[age] / 2;
     for (const icon of icons ?? []) {
       g.save();
@@ -317,6 +325,11 @@ export class TableScene {
   private hintAt = { x: 0, y: 0 };
   /** The frame that goes on fading them out. */
   private fading = 0;
+  private turning: { frame: number; faces: THREE.Material[] } | null = null;
+  /** How far the dice are drawn from where they lie, while they change places. */
+  private slide = 0;
+  /** As last drawn. */
+  private poses: Pose[] = [];
 
   constructor(private element: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas: element, antialias: true });
@@ -547,7 +560,8 @@ export class TableScene {
     this.hint.scale.set(to.x - from.x, to.z - from.z, 1);
   }
 
-  setDice(n: number, style: DiceStyle): void {
+  setDice(n: number, style: DiceStyle, player: Player = 'white'): void {
+    this.endTurnSlide();
     while (this.dice.length > n) this.scene.remove(this.dice.pop()!);
     while (this.dice.length < n) {
       const die = new THREE.Mesh(this.dieGeometry);
@@ -555,25 +569,66 @@ export class TableScene {
       this.dice.push(die);
       this.scene.add(die);
     }
-    this.dice.forEach((die, i) => { die.material = this.faces(i, style); });
+    this.dice.forEach((die, i) => { die.material = this.faces(i, style, player); });
   }
 
-  private faces(index: number, style: DiceStyle): THREE.Material[] {
+  /**
+   * Puts the dice in a player's colour. Over this many seconds they leave to the left and ones of that colour come in
+   * from the right, to where they lay. It draws by itself: the dice are at rest.
+   */
+  turnDice(player: Player, seconds: number): void {
+    this.endTurnSlide();
+    const faces = this.faces(0, 'turns', player);
+    if (!seconds || !this.dice.length || this.dice.every((die) => die.material === faces)) {
+      for (const die of this.dice) die.material = faces;
+      this.render(this.poses);
+      return;
+    }
+    // Far enough for the last of them to be past the edge of the screen.
+    const xs = this.poses.map(({ p }) => p.x);
+    const out = -(Math.max(...xs) + this.hx + 1.5);
+    const from = this.hx - Math.min(...xs) + 1.5;
+    const began = performance.now();
+    const step = (now: number) => {
+      const done = Math.min(1, Math.max(0, now - began) / (seconds * 1000));
+      if (done < 0.5) this.slide = out * (2 * done) ** 2;
+      else {
+        for (const die of this.dice) die.material = faces;
+        this.slide = from * (2 - 2 * done) ** 2;
+      }
+      if (done >= 1) this.turning = null;
+      else this.turning!.frame = requestAnimationFrame(step);
+      this.render(this.poses);
+    };
+    this.turning = { frame: requestAnimationFrame(step), faces };
+  }
+
+  /** Finishes a change of players at once. */
+  private endTurnSlide(): void {
+    if (!this.turning) return;
+    cancelAnimationFrame(this.turning.frame);
+    for (const die of this.dice) die.material = this.turning.faces;
+    this.turning = null;
+    this.slide = 0;
+  }
+
+  private faces(index: number, style: DiceStyle, player: Player): THREE.Material[] {
     const event = style === 'catan' && index === 2;
-    const look = style === 'ivory' ? IVORY : COLOURS[index];
-    const key = event ? 'event' : look.body;
+    const colour = style === 'catan' ? CATAN[index] : style === 'turns' ? look(player) : IVORY;
+    const key = event ? 'event' : colour.body;
     let faces = this.materials.get(key);
     if (!faces) {
       faces = SIDE_VALUES.map((v) =>
-        event ? eventMaterial(catanEvent(v), this.anisotropy) : pipMaterial(v, look, this.anisotropy));
+        event ? eventMaterial(catanEvent(v), this.anisotropy) : pipMaterial(v, colour, this.anisotropy));
       this.materials.set(key, faces);
     }
     return faces;
   }
 
   render(poses: Pose[]): void {
+    this.poses = poses;
     poses.forEach(({ p, q }, i) => {
-      this.dice[i]?.position.set(p.x, p.y, p.z);
+      this.dice[i]?.position.set(p.x + this.slide, p.y, p.z);
       this.dice[i]?.quaternion.set(q.x, q.y, q.z, q.w);
     });
     this.renderer.render(this.scene, this.camera);

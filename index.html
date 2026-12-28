@@ -24,7 +24,11 @@
       <svg id="board" aria-hidden="true"><path id="board-shape" /></svg>
       <div id="readout">
         <p id="hint"></p>
+        <!-- In turns: the total in the thrower's colour, and who is next. A tap on the next one puts the arrows that correct it on both sides. -->
+        <button id="previous" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg></button>
         <div id="total" aria-hidden="true"></div>
+        <button id="turn" type="button" aria-expanded="false" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6" /></svg></button>
+        <button id="next" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg></button>
         <div id="details">
           <div id="parts"></div>
           <div id="event"></div>
@@ -58,9 +62,12 @@
       <fieldset id="modes">
         <legend id="mode-label"></legend>
         <label><input type="radio" name="mode" value="ivory" /><span></span></label>
-        <label><input type="radio" name="mode" value="colours" /><span></span></label>
+        <label><input type="radio" name="mode" value="turns" /><span></span></label>
         <label><input type="radio" name="mode" value="catan" /><span></span></label>
         <label><input type="radio" name="mode" value="spinner" /><span></span></label>
+      </fieldset>
+      <fieldset id="players">
+        <legend id="players-label"></legend>
       </fieldset>
       <label><span id="sound-label"></span><input id="sound" type="checkbox" role="switch" /></label>
       <label><span id="shake-label"></span><input id="shake" type="checkbox" role="switch" /></label>

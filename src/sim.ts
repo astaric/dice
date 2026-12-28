@@ -16,8 +16,6 @@ const ROUND = 0.1;
 const SPACING = 1.5;
 /** Half the thickness of the blocks that round off the corners. */
 const CORNER_DEPTH = 0.5;
-/** Upward speed of dice tossed in from off the screen: enough to clear the rim, not enough to hit the glass. */
-const TOSS_LIFT = 7;
 
 /** Phone acceleration (m/s²) that starts a shake, and that keeps it going. */
 const SHAKE_START = 14;
@@ -69,8 +67,6 @@ export class DiceSim {
   private world = new RAPIER.World({ x: 0, y: -GRAVITY, z: 0 });
   private walls: RAPIER.Collider[] = [];
   private furniture = BARE;
-  /** Blocks against the right wall, which dice tossed in from there must pass. */
-  private doorway: RAPIER.Collider[] = [];
   private bodies: RAPIER.RigidBody[] = [];
   private hold = { x: 0, z: 0 };
   private spins: Vec[] = [];
@@ -82,8 +78,6 @@ export class DiceSim {
   private tilt = NO_FORCE;
   private calm = 0;
   private silent = 0;
-  /** While dice are on their way in from outside, the right wall is out of their way. */
-  private entering = false;
   /** Dice that are slipping loose, and for how many seconds. */
   private slipping = new Set<RAPIER.RigidBody>();
   private slipped = 0;
@@ -126,7 +120,6 @@ export class DiceSim {
       this.bodies.push(body);
       this.poses.push({ p: { x: 0, y: 0.5, z: 0 }, q: { x: 0, y: 0, z: 0, w: 1 } });
     }
-    this.setEntering(false);
     this.lineUp();
     // Laid out by hand: each shows a different face, slightly turned.
     this.poses.forEach((pose, i) => {
@@ -155,7 +148,6 @@ export class DiceSim {
 
   /** Picks the dice up. Each gets a new, uniformly random orientation, so nothing carries over between throws. */
   grab(x: number, z: number): void {
-    this.setEntering(false);
     this.grip();
     this.state = 'held';
     this.carried = undefined;
@@ -200,33 +192,10 @@ export class DiceSim {
   }
 
   /**
-   * A throw that starts outside the tray, past its right edge at `fromX`, and flies in over the rim. Like any throw,
-   * each die starts from a random orientation.
-   */
-  toss(fromX: number): void {
-    this.grab(0, 0);
-    this.release(0, 0);
-    this.setEntering(true);
-    const flight = (TOSS_LIFT + Math.sqrt(TOSS_LIFT ** 2 + 2 * GRAVITY * (HOLD_HEIGHT - 0.5))) / GRAVITY;
-    // Not too far out: a die that lands short of the tray would drop off the edge of the floor.
-    const from = clamp(fromX, this.hx + 1, this.hx + 8);
-    const speed = Math.min(MAX_SPEED, (from + this.hx * 0.3) / flight);
-    this.bodies.forEach((b, i) => {
-      const { x, z } = this.offset(i);
-      const p = { x: from + x + ((this.grid().cols - 1) * SPACING) / 2, y: HOLD_HEIGHT, z: z + (this.random() - 0.5) * 0.3 };
-      this.poses[i].p = p;
-      b.setTranslation(p, true);
-      b.setLinvel({ x: -speed * (0.95 + this.random() * 0.15), y: TOSS_LIFT, z: (this.random() - 0.5) * 3 }, true);
-    });
-  }
-
-  /**
    * Feeds in the phone's motion, in table axes and m/s². A hard enough push starts a shake: the tray moves with the
    * phone and the dice are thrown about in it until the phone calms down. Returns true when a shake starts.
    */
   shake(push: Vec, tilt: Vec): boolean {
-    // The tray is still open for dice on their way in.
-    if (this.entering) return false;
     const strength = Math.hypot(push.x, push.y, push.z);
     const starts = this.state !== 'shaken' && this.state !== 'held' && strength > SHAKE_START;
     if (starts) {
@@ -297,7 +266,6 @@ export class DiceSim {
     const before = this.bodies.map((b) => b.linvel());
     this.world.step();
     this.rolled += STEP;
-    if (this.entering && this.bodies.every((b) => b.translation().x < this.hx - 0.6)) this.setEntering(false);
     let moving = false;
     this.bodies.forEach((b, i) => {
       const v = b.linvel();
@@ -320,11 +288,6 @@ export class DiceSim {
       return;
     }
     this.still = moving ? 0 : this.still + STEP;
-    if (this.entering) {
-      // A die that fell short or bounced back out hops in after the others.
-      if (this.still >= 0.12 || this.rolled > 1.5) this.hopIn();
-      return;
-    }
     if (this.still < 0.12 && this.rolled < 6) return;
 
     // At rest: dice that are not lying flat on the felt are seen to.
@@ -536,16 +499,6 @@ export class DiceSim {
     this.pickUp(die, this.quietSpot(die), true);
   }
 
-  private hopIn(): void {
-    for (const b of this.bodies) {
-      const p = b.translation();
-      if (p.x < this.hx - 0.6) continue;
-      b.setLinvel({ x: (-this.hx * 0.3 - p.x) * 2, y: TOSS_LIFT, z: -p.z }, true);
-      b.setAngvel(this.direction(14), true);
-    }
-    this.still = this.rolled = 0;
-  }
-
   /** Dice drift to the hand and tumble in it. */
   private carry(dt: number): void {
     const k = 1 - Math.exp(-dt * 18);
@@ -596,7 +549,6 @@ export class DiceSim {
       box(hx + 4, 9, 2, 0, 4, hz + 2, 0.5, 0.2),
       box(hx + 4, 9, 2, 0, 4, -hz - 2, 0.5, 0.2),
     ];
-    this.doorway = [];
     for (const b of this.furniture.blocks) {
       const round = Math.min(b.round, b.hx * 0.9, b.hz * 0.9);
       const block = this.world.createCollider(
@@ -604,8 +556,6 @@ export class DiceSim {
           .setTranslation(b.x, 4, b.z).setRestitution(0.5).setFriction(0.2),
       );
       this.walls.push(block);
-      // Not the strip along the top, which spans the whole width.
-      if (b.x + b.hx > hx - 0.1 && b.x - b.hx > -hx) this.doorway.push(block);
     }
     // A rounded corner is cut off straight, along the tangent of its curve. (x, z) is where the edges would meet.
     const cut = (x: number, z: number, r: number, sx: number, sz: number) => {
@@ -618,21 +568,10 @@ export class DiceSim {
           .setRestitution(0.5).setFriction(0.2),
       );
       this.walls.push(collider);
-      return collider;
     };
     const r = this.furniture.corner;
     if (r > 0) for (const sx of [-1, 1]) for (const sz of [-1, 1]) cut(sx * hx, sz * hz, r, sx, sz);
-    for (const n of this.furniture.nooks) {
-      const collider = cut(n.x, n.z, n.round, n.toward, -1);
-      if (n.x > hx - 0.1) this.doorway.push(collider);
-    }
-    this.setEntering(this.entering);
-  }
-
-  private setEntering(entering: boolean): void {
-    this.entering = entering;
-    this.walls[2]?.setEnabled(!entering);
-    for (const block of this.doorway) block.setEnabled(!entering);
+    for (const n of this.furniture.nooks) cut(n.x, n.z, n.round, n.toward, -1);
   }
 
   /** Uniform over all rotations (Shoemake). */

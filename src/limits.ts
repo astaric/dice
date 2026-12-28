@@ -1,9 +1,22 @@
 // Shared by the page and the physics, without loading the physics.
 export const MAX_DICE = 6;
-/** ivory: all alike. colours: each its own colour. catan: red, yellow and the event die of Cities & Knights. */
-export const DICE_STYLES = ['ivory', 'colours', 'catan'] as const;
+/** ivory: all alike. turns: all in the colour of the player whose turn it is. catan: red, yellow and the event die of Cities & Knights. */
+export const DICE_STYLES = ['ivory', 'turns', 'catan'] as const;
 export type DiceStyle = (typeof DICE_STYLES)[number];
 export const CATAN_DICE = 3;
+/** The colours players can take turns in, as the body of their dice; `dark` ones have light pips. */
+export const PLAYERS = {
+  red: { body: '#8e0b08', dark: true },
+  blue: { body: '#1f5fb0', dark: true },
+  white: { body: '#f4e4c1', dark: false },
+  orange: { body: '#d65a0f', dark: true },
+  green: { body: '#23804a', dark: true },
+  yellow: { body: '#e39c00', dark: false },
+  black: { body: '#2b2b30', dark: true },
+  purple: { body: '#6b3f98', dark: true },
+} as const;
+export type Player = keyof typeof PLAYERS;
+export const PLAYER_COLOURS = Object.keys(PLAYERS) as Player[];
 /** What is played with: one of the dice styles, or the carrot spinner. */
 export const MODES = [...DICE_STYLES, 'spinner'] as const;
 export type Mode = (typeof MODES)[number];

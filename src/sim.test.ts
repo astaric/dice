@@ -74,29 +74,6 @@ describe('throwing', () => {
     expect(times[100]).toBeLessThan(3);
   });
 
-  it('brings dice tossed in from off the screen to rest inside the tray', async () => {
-    const random = seeded(7);
-    for (const ratio of RATIOS) {
-      const sim = await DiceSim.create(3, 3, random);
-      for (let n = 1; n <= 6; n++) {
-        const { hx, hz } = traySize(n, ratio);
-        sim.resize(hx, hz);
-        sim.setCount(n);
-        for (const beyond of [0, 2, 5, 12, 30]) {
-          sim.toss(hx + beyond);
-          expect(sim.poses.every(({ p }) => p.x > hx)).toBe(true);
-          sim.finish();
-          expect(sim.state).toBe('done');
-          for (const { p } of sim.poses) {
-            expect(Math.abs(p.x)).toBeLessThan(hx);
-            expect(Math.abs(p.z)).toBeLessThan(hz);
-            expect(p.y).toBeCloseTo(0.5, 1);
-          }
-        }
-      }
-    }
-  });
-
   it('carries a die off another one, without changing the score or moving the rest', async () => {
     const sim = await DiceSim.create(5, 7, seeded(13));
     sim.setCount(3);
@@ -202,11 +179,8 @@ describe('throwing', () => {
         sim.resize(hx, hz, furniture);
         sim.setCount(n);
         for (let t = 0; t < 30; t++) {
-          if (t === 0) sim.toss(hx + 2);
-          else {
-            sim.grab((random() * 2 - 1) * 20, -20);
-            sim.release((random() * 2 - 1) * 20, -MAX_SPEED);
-          }
+          sim.grab((random() * 2 - 1) * 20, -20);
+          sim.release((random() * 2 - 1) * 20, -MAX_SPEED);
           sim.finish();
           expect(sim.state).toBe('done');
           for (const { p } of sim.poses) {

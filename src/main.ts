@@ -2,11 +2,12 @@ import './style.css';
 import { startAwake, stayAwake } from './awake';
 import { allowShake, canShake, listen, listenMotion } from './input';
 import { initLang, setLang, t } from './i18n';
-import { CATAN_DICE, HOLD_HEIGHT, MAX_DICE, type Lang, type Mode } from './limits';
+import { CATAN_DICE, HOLD_HEIGHT, MAX_DICE, type Lang, type Mode, type Player } from './limits';
 import { TableScene } from './scene';
 import { loadSettings, saveSettings } from './settings';
 import { knock, tick as click, unlockAudio } from './sfx';
-import { clearHistory, onHint, onHistory, placeBoard, retranslate, showFailure, showHint, showMode, showNote, showResult, showRolling, showSpin, showUpdate, translate, ui } from './ui';
+import { currentTurn, firstTurn, passTurn } from './turns';
+import { clearHistory, onHint, onHistory, onPass, onPlayers, placeBoard, retranslate, showFailure, showHint, showMode, showNote, showPlayers, showResult, showRolling, showSpin, showTurn, showUpdate, translate, ui } from './ui';
 import { watchForUpdate } from './update';
 import { createSpinner } from './spinnerView';
 
@@ -20,6 +21,9 @@ showMode(settings.count, settings.mode);
 startAwake();
 
 const spinning = () => settings.mode === 'spinner';
+// Until colours are chosen, nobody takes turns and the dice are white.
+const taking = () => settings.mode === 'turns' && settings.players.length > 0;
+const player = (): Player => (taking() ? settings.players[currentTurn(settings.players.length)] : 'white');
 // The spinner has no dice; the hidden tray is laid out as for one.
 const diceCount = () => (spinning() ? 1 : settings.mode === 'catan' ? CATAN_DICE : settings.count);
 
@@ -73,7 +77,30 @@ async function start(): Promise<void> {
   const sim = await DiceSim.create(scene.hx, scene.hz);
   sim.resize(scene.hx, scene.hz, scene.furniture);
   sim.setCount(diceCount());
-  const setDice = () => scene.setDice(settings.mode === 'spinner' ? 0 : diceCount(), settings.mode === 'spinner' ? 'ivory' : settings.mode);
+  let onTable = false;
+  const putDice = () => {
+    onTable = true;
+    scene.setDice(settings.mode === 'spinner' ? 0 : diceCount(), settings.mode === 'spinner' ? 'ivory' : settings.mode, player());
+  };
+  /** The wait before the dice make way for the next player's. */
+  let handOver = 0;
+  /** Shows on the dice and the scoreboard whose turn it is. */
+  const showPlayer = (seconds = 0) => {
+    clearTimeout(handOver);
+    const n = settings.players.length;
+    showTurn(taking() ? player() : null, taking() ? settings.players[(currentTurn(n) + 1) % n] : null);
+    if (taking()) scene.turnDice(player(), calm.matches ? 0 : seconds);
+  };
+  /** Scores the dice at rest. */
+  const score = () => {
+    if (settings.mode === 'spinner') return;
+    if (!taking()) return showResult(sim.values, settings.mode);
+    const thrower = player();
+    passTurn(settings.players.length);
+    showResult(sim.values, settings.mode, thrower, player());
+    // The result is seen on the thrower's dice before they make way.
+    if (settings.players.length > 1) handOver = window.setTimeout(() => showPlayer(0.8), 1500);
+  };
   onHint((text) => {
     scene.setHint(text);
     scene.render(sim.poses);
@@ -117,7 +144,7 @@ async function start(): Promise<void> {
     const rolling = sim.state === 'rolling' || sim.state === 'shaken';
     sim.advance(dt);
     scene.render(sim.poses);
-    if (rolling && sim.state === 'done' && settings.mode !== 'spinner') showResult(sim.values, settings.mode, opening);
+    if (rolling && sim.state === 'done') score();
     if (sim.state === 'rolling' || sim.state === 'shaken' || sim.state === 'held') frame = requestAnimationFrame(tick);
   };
 
@@ -127,7 +154,7 @@ async function start(): Promise<void> {
     if (!calm.matches) return;
     sim.finish();
     scene.render(sim.poses);
-    if (settings.mode !== 'spinner') showResult(sim.values, settings.mode);
+    score();
   };
 
   const spinner = createSpinner(spinnerElement, {
@@ -137,12 +164,13 @@ async function start(): Promise<void> {
 
   const ready = () => (spinning() ? !spinner.busy : sim.state === 'ready' || sim.state === 'done');
 
-  /** True for the throw the app makes by itself when it opens. */
-  let opening = false;
   const beginThrow = () => {
-    opening = false;
+    // The table starts empty: the first throw brings the dice.
+    if (!onTable) putDice();
     scene.fadeHint(calm.matches ? 0 : 0.8);
     showRolling();
+    // A throw before the dice have passed on is still the next player's.
+    showPlayer();
     stayAwake();
   };
 
@@ -206,10 +234,11 @@ async function start(): Promise<void> {
     layout();
     sim.setCount(diceCount());
     sim.resize(scene.hx, scene.hz, scene.furniture);
-    setDice();
+    putDice();
     scene.render(sim.poses);
     showMode(settings.count, settings.mode);
     clearHistory();
+    showPlayer();
     showInstructions();
   };
   const setCount = (n: number) => {
@@ -221,9 +250,25 @@ async function start(): Promise<void> {
     input.checked = input.value === settings.mode;
     input.addEventListener('change', () => {
       settings.mode = input.value as Mode;
-      newGame();
+      // The players are picked afresh each time, in the order they sit.
+      if (settings.mode === 'turns') setPlayers([]);
+      else newGame();
     });
   }
+  /** A change of players starts a new game with the first of them. */
+  const setPlayers = (players: Player[]) => {
+    settings.players = players;
+    showPlayers(players);
+    firstTurn();
+    newGame();
+  };
+  showPlayers(settings.players);
+  onPlayers(() => settings.players, setPlayers);
+  onPass((by) => {
+    passTurn(settings.players.length, by);
+    showPlayer(0.6);
+    return player();
+  });
   ui.fewer.addEventListener('click', () => setCount(settings.count - 1));
   ui.more.addEventListener('click', () => setCount(settings.count + 1));
 
@@ -289,14 +334,7 @@ async function start(): Promise<void> {
 
   await revealed;
   // Unless a throw or another game got there first.
-  if (sim.state !== 'ready') return;
-  setDice();
-  if (!spinning() && !calm.matches) {
-    // From beyond the right edge of the screen, level with the middle of the tray.
-    opening = true;
-    sim.toss(scene.pick(window.innerWidth, window.innerHeight / 2, HOLD_HEIGHT).x + 1.5);
-    wake();
-  }
+  if (!onTable) showPlayer();
   scene.render(sim.poses);
 }
 
