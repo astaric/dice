@@ -1,6 +1,6 @@
 import { it } from 'vitest';
-import { expectFair } from './test/fairness';
-import { playShake } from './test/shaking';
+import { expectFair } from './expect-fair';
+import { playShake } from '../src/test/shaking';
 
 const FLAT = { x: 0, y: -9.8, z: 0 };
 

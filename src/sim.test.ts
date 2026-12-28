@@ -73,6 +73,29 @@ describe('throwing', () => {
     expect(times[100]).toBeLessThan(3);
   });
 
+  it('brings dice tossed in from off the screen to rest inside the tray', async () => {
+    const random = seeded(7);
+    for (const ratio of RATIOS) {
+      const sim = await DiceSim.create(3, 3, random);
+      for (let n = 1; n <= 6; n++) {
+        const { hx, hz } = traySize(n, ratio);
+        sim.resize(hx, hz);
+        sim.setCount(n);
+        for (const beyond of [0, 2, 5, 12, 30]) {
+          sim.toss(hx + beyond);
+          expect(sim.poses.every(({ p }) => p.x > hx)).toBe(true);
+          sim.finish();
+          expect(sim.state).toBe('done');
+          for (const { p } of sim.poses) {
+            expect(Math.abs(p.x)).toBeLessThan(hx);
+            expect(Math.abs(p.z)).toBeLessThan(hz);
+            expect(p.y).toBeCloseTo(0.5, 1);
+          }
+        }
+      }
+    }
+  });
+
   it('keeps the faces when the table shrinks under resting dice', async () => {
     const sim = await DiceSim.create(6, 6, seeded(5));
     sim.setCount(4);

@@ -14,6 +14,8 @@ const STEP = 1 / 120;
 const GRAVITY = 45;
 const ROUND = 0.1;
 const SPACING = 1.5;
+/** Upward speed of dice tossed in from off the screen: enough to clear the rim, not enough to hit the glass. */
+const TOSS_LIFT = 7;
 
 /** Phone acceleration (m/s²) that starts a shake, and that keeps it going. */
 const SHAKE_START = 14;
@@ -48,6 +50,8 @@ export class DiceSim {
   private tilt = NO_FORCE;
   private calm = 0;
   private silent = 0;
+  /** While dice are on their way in from outside, the right wall is out of their way. */
+  private entering = false;
 
   static async create(hx: number, hz: number, random = cryptoRandom): Promise<DiceSim> {
     await RAPIER.init();
@@ -79,6 +83,7 @@ export class DiceSim {
       this.bodies.push(body);
       this.poses.push({ p: { x: 0, y: 0.5, z: 0 }, q: { x: 0, y: 0, z: 0, w: 1 } });
     }
+    this.setEntering(false);
     this.lineUp();
     // Laid out by hand: each shows a different face, slightly turned.
     this.poses.forEach((pose, i) => {
@@ -105,6 +110,7 @@ export class DiceSim {
 
   /** Picks the dice up. Each gets a new, uniformly random orientation, so nothing carries over between throws. */
   grab(x: number, z: number): void {
+    this.setEntering(false);
     this.state = 'held';
     this.moveHold(x, z);
     this.spins = this.poses.map(() => this.direction(6 + this.random() * 5));
@@ -136,10 +142,33 @@ export class DiceSim {
   }
 
   /**
+   * A throw that starts outside the tray, past its right edge at `fromX`, and flies in over the rim. Like any throw,
+   * each die starts from a random orientation.
+   */
+  toss(fromX: number): void {
+    this.grab(0, 0);
+    this.release(0, 0);
+    this.setEntering(true);
+    const flight = (TOSS_LIFT + Math.sqrt(TOSS_LIFT ** 2 + 2 * GRAVITY * (HOLD_HEIGHT - 0.5))) / GRAVITY;
+    // Not too far out: a die that lands short of the tray would drop off the edge of the floor.
+    const from = clamp(fromX, this.hx + 1, this.hx + 8);
+    const speed = Math.min(MAX_SPEED, (from + this.hx * 0.3) / flight);
+    this.bodies.forEach((b, i) => {
+      const { x, z } = this.offset(i);
+      const p = { x: from + x + ((this.grid().cols - 1) * SPACING) / 2, y: HOLD_HEIGHT, z: z + (this.random() - 0.5) * 0.3 };
+      this.poses[i].p = p;
+      b.setTranslation(p, true);
+      b.setLinvel({ x: -speed * (0.95 + this.random() * 0.15), y: TOSS_LIFT, z: (this.random() - 0.5) * 3 }, true);
+    });
+  }
+
+  /**
    * Feeds in the phone's motion, in table axes and m/s². A hard enough push starts a shake: the tray moves with the
    * phone and the dice are thrown about in it until the phone calms down. Returns true when a shake starts.
    */
   shake(push: Vec, tilt: Vec): boolean {
+    // The tray is still open for dice on their way in.
+    if (this.entering) return false;
     const strength = Math.hypot(push.x, push.y, push.z);
     const starts = this.state !== 'shaken' && this.state !== 'held' && strength > SHAKE_START;
     if (starts) {
@@ -207,6 +236,7 @@ export class DiceSim {
     const before = this.bodies.map((b) => b.linvel());
     this.world.step();
     this.rolled += STEP;
+    if (this.entering && this.bodies.every((b) => b.translation().x < this.hx - 0.6)) this.setEntering(false);
     let moving = false;
     this.bodies.forEach((b, i) => {
       const v = b.linvel();
@@ -224,6 +254,11 @@ export class DiceSim {
     });
     if (this.state === 'shaken') return;
     this.still = moving ? 0 : this.still + STEP;
+    if (this.entering) {
+      // A die that fell short or bounced back out hops in after the others.
+      if (this.still >= 0.12 || this.rolled > 1.5) this.hopIn();
+      return;
+    }
     if (this.still < 0.12 && this.rolled < 6) return;
 
     // At rest: a die that leans on something or sits on another one is knocked loose and rolls again.
@@ -236,6 +271,16 @@ export class DiceSim {
       const p = b.translation();
       const a = Math.atan2(-p.z, -p.x) + (this.random() - 0.5) * 2;
       b.setLinvel({ x: Math.cos(a) * 5, y: 9, z: Math.sin(a) * 5 }, true);
+      b.setAngvel(this.direction(14), true);
+    }
+    this.still = this.rolled = 0;
+  }
+
+  private hopIn(): void {
+    for (const b of this.bodies) {
+      const p = b.translation();
+      if (p.x < this.hx - 0.6) continue;
+      b.setLinvel({ x: (-this.hx * 0.3 - p.x) * 2, y: TOSS_LIFT, z: -p.z }, true);
       b.setAngvel(this.direction(14), true);
     }
     this.still = this.rolled = 0;
@@ -291,6 +336,12 @@ export class DiceSim {
       box(hx + 4, 9, 2, 0, 4, hz + 2, 0.5, 0.2),
       box(hx + 4, 9, 2, 0, 4, -hz - 2, 0.5, 0.2),
     ];
+    this.setEntering(this.entering);
+  }
+
+  private setEntering(entering: boolean): void {
+    this.entering = entering;
+    this.walls[2]?.setEnabled(!entering);
   }
 
   /** Uniform over all rotations (Shoemake). */

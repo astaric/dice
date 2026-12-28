@@ -1,7 +1,7 @@
 import { expect } from 'vitest';
-import { traySize } from '../limits';
-import { DiceSim } from '../sim';
-import { seeded } from './seeded';
+import { traySize } from '../src/limits';
+import { DiceSim } from '../src/sim';
+import { seeded } from '../src/test/seeded';
 
 /** Makes 1500 throws of six dice and checks that all values come up equally often and do not depend on the last throw. */
 export async function expectFair(throwDice: (sim: DiceSim, random: () => number) => void): Promise<void> {

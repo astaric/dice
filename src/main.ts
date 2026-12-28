@@ -23,7 +23,33 @@ const spinning = () => settings.mode === 'spinner';
 // The spinner has no dice; the hidden tray is laid out as for one.
 const diceCount = () => (spinning() ? 1 : settings.mode === 'catan' ? CATAN_DICE : settings.count);
 
+const nextFrame = () => new Promise<number>(requestAnimationFrame);
+
+/** Resolves when the tray has kept its place for a moment: an app on an iPhone learns its safe areas a little late. */
+async function layoutSettled(): Promise<void> {
+  const place = () => JSON.stringify([ui.tray.getBoundingClientRect(), window.innerWidth, window.innerHeight]);
+  let last = place();
+  const began = performance.now();
+  let changed = began;
+  for (let now = began; now - changed < 300 && now - began < 1000; ) {
+    now = await nextFrame();
+    const next = place();
+    if (next !== last) [last, changed] = [next, now];
+  }
+}
+
+/** Fades the page in. Resolves when it is completely visible. */
+async function reveal(): Promise<void> {
+  document.body.classList.add('shown');
+  await nextFrame();
+  await Promise.allSettled(document.body.getAnimations().map((fade) => fade.finished));
+}
+
 async function start(): Promise<void> {
+  // Lets the dark page be painted: building the scene holds up drawing.
+  await nextFrame();
+  await new Promise((resolve) => setTimeout(resolve));
+
   const scene = new TableScene(ui.canvas);
   const layout = () => scene.layout(ui.tray.getBoundingClientRect(), diceCount());
   const spinnerElement = document.getElementById('spinner')!;
@@ -33,19 +59,22 @@ async function start(): Promise<void> {
     spinnerElement.hidden = !spinning();
   };
   setTable();
+  // The physics is the largest download, so the table is shown without waiting for it.
+  const physics = import('./sim');
+  await layoutSettled();
   layout();
   scene.render([]);
+  const revealed = reveal();
 
-  // The physics is the largest download, so the table is on screen before it arrives.
-  const { DiceSim } = await import('./sim');
+  const { DiceSim } = await physics;
   const sim = await DiceSim.create(scene.hx, scene.hz);
   sim.setCount(diceCount());
   const setDice = () => scene.setDice(settings.mode === 'spinner' ? 0 : diceCount(), settings.mode === 'spinner' ? 'ivory' : settings.mode);
-  setDice();
-  scene.render(sim.poses);
   showHint(settings.mode);
 
   let frame = 0;
+  /** The opening throw only brings the dice to the table: its numbers are not a result. */
+  let opening = false;
   let previous = 0;
   /** A tap scoops the dice up first and lets go after this long. */
   let scoop: { left: number; vx: number; vz: number } | null = null;
@@ -73,7 +102,7 @@ async function start(): Promise<void> {
     const rolling = sim.state === 'rolling' || sim.state === 'shaken';
     sim.advance(dt);
     scene.render(sim.poses);
-    if (rolling && sim.state === 'done' && settings.mode !== 'spinner') showResult(sim.values, settings.mode);
+    if (rolling && sim.state === 'done' && !opening && settings.mode !== 'spinner') showResult(sim.values, settings.mode);
     if (sim.state === 'rolling' || sim.state === 'shaken' || sim.state === 'held') frame = requestAnimationFrame(tick);
   };
 
@@ -94,6 +123,7 @@ async function start(): Promise<void> {
   const ready = () => (spinning() ? !spinner.busy : sim.state === 'ready' || sim.state === 'done');
 
   const beginThrow = () => {
+    opening = false;
     showRolling();
     stayAwake();
   };
@@ -151,6 +181,7 @@ async function start(): Promise<void> {
 
   /** Lines up a fresh set after the number of dice or the game has changed. */
   const newGame = () => {
+    opening = false;
     saveSettings(settings);
     scoop = null;
     spinner.stop();
@@ -235,6 +266,19 @@ async function start(): Promise<void> {
   }).observe(ui.tray);
 
   if (import.meta.env.DEV) Object.assign(window, { __dice: { sim, scene } });
+
+  await revealed;
+  // Unless a throw or another game got there first.
+  if (sim.state !== 'ready') return;
+  setDice();
+  if (!spinning() && !calm.matches) {
+    opening = true;
+    // From beyond the right edge of the screen, level with the middle of the tray.
+    const tray = ui.tray.getBoundingClientRect();
+    sim.toss(scene.pick(window.innerWidth, tray.top + tray.height / 2, HOLD_HEIGHT).x + 1.5);
+    wake();
+  }
+  scene.render(sim.poses);
 }
 
 // Only in a build: the dev server has no sw.js, and must never serve saved files.
@@ -244,5 +288,6 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
 
 start().catch((error) => {
   console.error(error);
+  void reveal();
   showFailure();
 });
