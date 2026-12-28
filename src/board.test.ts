@@ -6,12 +6,20 @@ const none = { top: 0, right: 0, bottom: 0, left: 0 };
 describe('scoreboard', () => {
   it('hangs from a black strip behind the status bar', () => {
     const board = boardLayout(402, 874, { ...none, top: 62, bottom: 34 }, 0);
-    expect(board.path.startsWith('M0 0H402V62H341')).toBe(true);
+    expect(board.path.startsWith('M0 0H402V96A34 34 0 0 0 368 62H355')).toBe(true);
     expect(board.body).toEqual({ x: 81, y: 62, width: 240, height: 106 });
     const [, strip] = board.blocks;
     expect(strip.y + strip.height).toBe(62);
     expect(strip.width).toBeGreaterThan(402);
+    expect(board.nooks.map((n) => n.x)).toEqual([0, 81, 321, 402]);
+    expect(board.nooks.every((n) => n.y === 62 && n.round === 34)).toBe(true);
     expect(board.corner).toBe(55);
+  });
+
+  it('is narrow where it only shows a total', () => {
+    const inset = { ...none, top: 62, bottom: 34 };
+    expect(boardLayout(402, 874, inset, 0, true).body).toEqual({ x: 138, y: 62, width: 126, height: 106 });
+    expect(boardLayout(1200, 800, none, 0, true).body.width).toBe(126);
   });
 
   it('hangs from the top edge of a plain screen', () => {

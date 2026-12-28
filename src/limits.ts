@@ -26,10 +26,12 @@ export function traySize(count: number, ratio: number): { hx: number; hz: number
 export interface Furniture {
   /** Upright blocks that dice bounce off: centre, half sizes and the rounding of their edges. */
   blocks: { x: number; z: number; hx: number; hz: number; round: number }[];
+  /** Rounded inner corners, each at the point where its two straight edges would meet, the black above and `toward` one side. */
+  nooks: { x: number; z: number; round: number; toward: -1 | 1 }[];
   /** Radius of the rounded screen corners. */
   corner: number;
 }
-export const BARE: Furniture = { blocks: [], corner: 0 };
+export const BARE: Furniture = { blocks: [], nooks: [], corner: 0 };
 /** How high dice are carried. */
 export const HOLD_HEIGHT = 2.6;
 

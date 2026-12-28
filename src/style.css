@@ -64,6 +64,8 @@ body.shown { opacity: 1; }
 #readout > *, #details > * { transition: opacity 0.2s; }
 #readout :is(div, p):empty { display: none; }
 #hint { max-width: 15em; font-size: 19px; text-align: center; white-space: normal; text-wrap: balance; }
+/* The words for a failed load need more room than the narrow board has. */
+[data-view='failed'] #hint { flex: none; width: 240px; }
 #total { font: 600 70px/1 ui-serif, 'New York', Cambria, 'Times New Roman', serif; font-variant-numeric: lining-nums tabular-nums; }
 #details { display: grid; justify-items: start; }
 #parts { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 28px; }

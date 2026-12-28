@@ -364,17 +364,24 @@ export class DiceSim {
       // Not the strip along the top, which spans the whole width.
       if (b.x + b.hx > hx - 0.1 && b.x - b.hx > -hx) this.doorway.push(block);
     }
-    // A rounded screen corner is cut off straight, along the tangent of its curve.
-    const r = this.furniture.corner;
-    if (r > 0) for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
-      const n = Math.SQRT1_2;
+    // A rounded corner is cut off straight, along the tangent of its curve. (x, z) is where the edges would meet.
+    const cut = (x: number, z: number, r: number, sx: number, sz: number) => {
+      const out = (r + CORNER_DEPTH) * Math.SQRT1_2 - r;
       const turn = Math.atan2(-sz, sx) / 2;
-      this.walls.push(this.world.createCollider(
+      const collider = this.world.createCollider(
         RAPIER.ColliderDesc.cuboid(CORNER_DEPTH, 9, r)
-          .setTranslation(sx * (hx - r + (r + CORNER_DEPTH) * n), 4, sz * (hz - r + (r + CORNER_DEPTH) * n))
+          .setTranslation(x + sx * out, 4, z + sz * out)
           .setRotation({ x: 0, y: Math.sin(turn), z: 0, w: Math.cos(turn) })
           .setRestitution(0.5).setFriction(0.2),
-      ));
+      );
+      this.walls.push(collider);
+      return collider;
+    };
+    const r = this.furniture.corner;
+    if (r > 0) for (const sx of [-1, 1]) for (const sz of [-1, 1]) cut(sx * hx, sz * hz, r, sx, sz);
+    for (const n of this.furniture.nooks) {
+      const collider = cut(n.x, n.z, n.round, n.toward, -1);
+      if (n.x > hx - 0.1) this.doorway.push(collider);
     }
     this.setEntering(this.entering);
   }

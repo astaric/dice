@@ -118,7 +118,7 @@ describe('throwing', () => {
     for (const { w, h, inset, angle } of screens) {
       for (let n = 1; n <= 6; n++) {
         const { hx, hz } = traySize(n, w / h);
-        const furniture = furnitureFor(w, h, hz, boardLayout(w, h, inset, angle));
+        const furniture = furnitureFor(w, h, hz, boardLayout(w, h, inset, angle, n !== 3)); // three as in Catan, on the wide board
         const sim = await DiceSim.create(hx, hz, random);
         sim.resize(hx, hz, furniture);
         sim.setCount(n);

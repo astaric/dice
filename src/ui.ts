@@ -48,11 +48,11 @@ export function onHistory(draw: (past: Past[]) => void): void {
 }
 
 /** Draws the scoreboard to suit the screen and returns where it went. */
-export function placeBoard(): Board {
+export function placeBoard(narrow: boolean): Board {
   const style = getComputedStyle($('insets'));
   const px = (side: string) => parseFloat(style.getPropertyValue(`padding-${side}`)) || 0;
   const insets = { top: px('top'), right: px('right'), bottom: px('bottom'), left: px('left') };
-  const board = boardLayout(ui.canvas.clientWidth, ui.canvas.clientHeight, insets, screen.orientation?.angle ?? 0);
+  const board = boardLayout(ui.canvas.clientWidth, ui.canvas.clientHeight, insets, screen.orientation?.angle ?? 0, narrow);
   $('board-shape').setAttribute('d', board.path);
   const { x, y, width, height } = board.body;
   Object.assign($('readout').style, { left: `${x}px`, top: `${y}px`, width: `${width}px`, height: `${height}px` });

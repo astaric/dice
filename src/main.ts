@@ -23,11 +23,14 @@ const spinning = () => settings.mode === 'spinner';
 // The spinner has no dice; the hidden tray is laid out as for one.
 const diceCount = () => (spinning() ? 1 : settings.mode === 'catan' ? CATAN_DICE : settings.count);
 
+// Catan shows more than a total, and a spin shows pictures.
+const narrowBoard = () => !spinning() && settings.mode !== 'catan';
+
 const nextFrame = () => new Promise<number>(requestAnimationFrame);
 
 /** Resolves when the tray has kept its place for a moment: an app on an iPhone learns its safe areas a little late. */
 async function layoutSettled(): Promise<void> {
-  const place = () => JSON.stringify([placeBoard(), window.innerWidth, window.innerHeight]);
+  const place = () => JSON.stringify([placeBoard(narrowBoard()), window.innerWidth, window.innerHeight]);
   let last = place();
   const began = performance.now();
   let changed = began;
@@ -51,7 +54,7 @@ async function start(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve));
 
   const scene = new TableScene(ui.canvas);
-  const layout = () => scene.layout(diceCount(), placeBoard(), ui.gear.getBoundingClientRect(), ui.tray.getBoundingClientRect());
+  const layout = () => scene.layout(diceCount(), placeBoard(narrowBoard()), ui.gear.getBoundingClientRect(), ui.tray.getBoundingClientRect());
   const spinnerElement = document.getElementById('spinner')!;
   /** Shows the dice tray or the spinner. */
   const setTable = () => {
