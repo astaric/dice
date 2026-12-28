@@ -6,7 +6,8 @@ import { CATAN_DICE, HOLD_HEIGHT, MAX_DICE, type Lang, type Mode } from './limit
 import { TableScene } from './scene';
 import { loadSettings, saveSettings } from './settings';
 import { knock, tick as click, unlockAudio } from './sfx';
-import { clearHistory, retranslate, showFailure, showHint, showMode, showNote, showResult, showRolling, showSpin, translate, ui } from './ui';
+import { clearHistory, retranslate, showFailure, showHint, showMode, showNote, showResult, showRolling, showSpin, showUpdate, translate, ui } from './ui';
+import { watchForUpdate } from './update';
 import { createSpinner } from './spinnerView';
 
 const settings = loadSettings();
@@ -238,7 +239,7 @@ async function start(): Promise<void> {
 
 // Only in a build: the dev server has no sw.js, and must never serve saved files.
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
-  navigator.serviceWorker.register('./sw.js').catch((error) => console.warn('No offline support:', error));
+  watchForUpdate(showUpdate).catch((error) => console.warn('No offline support:', error));
 }
 
 start().catch((error) => {

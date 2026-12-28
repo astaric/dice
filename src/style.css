@@ -146,6 +146,25 @@ input[role='switch']::before {
 input[role='switch']:checked { background: #2f8a5c; }
 input[role='switch']:checked::before { transform: translateX(20px); }
 
+#update {
+  position: fixed;
+  top: var(--top);
+  left: 50%;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: max-content;
+  max-width: calc(100% - 2 * var(--gap));
+  padding: 6px 6px 6px 16px;
+  border-radius: 28px;
+  background: #2c1a11;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.55), inset 0 0 0 1px rgb(255 225 185 / 0.14);
+  font-size: 15px;
+}
+#update[hidden] { display: none; }
+#reload { min-height: 44px; padding: 0 18px; border-radius: 22px; background: #ffc46b; color: #2a1508; }
+
 /* A phone on its side: the panel moves next to the tray. */
 @media (max-height: 520px) and (orientation: landscape) {
   body { grid-template: minmax(0, 1fr) / minmax(0, 1fr) 220px; column-gap: 8px; }

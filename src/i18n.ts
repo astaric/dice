@@ -29,6 +29,8 @@ const en = {
   shakeDenied: 'Motion access was not allowed',
   total: (sum: number, values: number[]) => (values.length > 1 ? `Total ${sum}: ${values.join(', ')}` : `${sum}`),
   history: 'Earlier throws',
+  updateReady: 'New version available',
+  reload: 'Reload',
   failed: 'The dice could not be loaded. Try reloading the page.',
 };
 
@@ -60,6 +62,8 @@ const sl: typeof en = {
   shakeDenied: 'Dostop do gibanja ni bil dovoljen',
   total: (sum, values) => (values.length > 1 ? `Skupaj ${sum}: ${values.join(', ')}` : `${sum}`),
   history: 'Prejšnji meti',
+  updateReady: 'Na voljo je nova različica',
+  reload: 'Osveži',
   failed: 'Kock ni bilo mogoče naložiti. Poskusi znova naložiti stran.',
 };
 

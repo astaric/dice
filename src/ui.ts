@@ -38,6 +38,8 @@ export function translate(): void {
   $('shake-label').textContent = t.shake;
   $('history').setAttribute('aria-label', t.history);
   $('language-label').textContent = t.language;
+  $('update-text').textContent = t.updateReady;
+  $('reload').textContent = t.reload;
   for (const input of ui.languages) input.checked = input.value === lang;
 }
 
@@ -126,6 +128,11 @@ export function clearHistory(): void {
 
 export function showNote(text: string): void {
   $('note').textContent = text;
+}
+
+export function showUpdate(apply: () => void): void {
+  $('reload').onclick = apply;
+  $('update').hidden = false;
 }
 
 export function showFailure(): void {
