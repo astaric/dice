@@ -1,6 +1,6 @@
-import { MAX_DICE, MODES, type Mode } from './limits';
+import { LANGS, MAX_DICE, MODES, type Lang, type Mode } from './limits';
 
-export interface Settings { count: number; mode: Mode; sound: boolean; shake: boolean }
+export interface Settings { count: number; mode: Mode; sound: boolean; shake: boolean; lang?: Lang }
 
 const KEY = 'dice';
 
@@ -12,15 +12,16 @@ export function loadSettings(): Settings {
     if (MODES.includes(saved.style)) settings.mode = saved.style;
     if (typeof saved.sound === 'boolean') settings.sound = saved.sound;
     if (typeof saved.shake === 'boolean') settings.shake = saved.shake;
+    if (LANGS.includes(saved.lang)) settings.lang = saved.lang;
   } catch {
     /* private mode or a damaged value: use the defaults */
   }
   return settings;
 }
 
-export function saveSettings({ count, mode, sound, shake }: Settings): void {
+export function saveSettings({ count, mode, sound, shake, lang }: Settings): void {
   try {
-    localStorage.setItem(KEY, JSON.stringify({ dice: count, style: mode, sound, shake }));
+    localStorage.setItem(KEY, JSON.stringify({ dice: count, style: mode, sound, shake, lang }));
   } catch {
     /* not saved */
   }

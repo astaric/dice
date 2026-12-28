@@ -8,7 +8,7 @@ Dice: throw 1–6 realistic 3D dice in the browser, or spin the carrot spinner. 
 - `npm run dev:phone`: the same over HTTPS on port 5176, with a self-signed certificate the phone warns about once. Needed to try shaking and the wake lock on a phone, without deploying.
 - `npm test`: Vitest. The fairness checks are slow, so each is in its own file to run in parallel.
 - `npm run build`: `tsc --noEmit && vite build`. `npm run preview` serves the result.
-- `?lang=sl` / `?lang=en` overrides the browser's language. In dev, `window.__dice` has `sim` and `scene`.
+- The language follows the browser until one is chosen in the settings; `?lang=sl` / `?lang=en` overrides both. In dev, `window.__dice` has `sim` and `scene`.
 
 ## Architecture
 

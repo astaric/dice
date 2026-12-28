@@ -1,3 +1,5 @@
+import type { Lang } from './limits';
+
 const en = {
   title: 'Dice',
   hint: 'Tap to throw, or drag and flick',
@@ -7,6 +9,7 @@ const en = {
   more: 'More dice',
   throw: 'Throw the dice',
   settings: 'Settings',
+  language: 'Language',
   mode: 'Game',
   modes: { ivory: 'Ivory dice', colours: 'Colour dice', catan: 'Catan', spinner: 'Carrot' },
   spin: 'Spin the arrow',
@@ -38,6 +41,7 @@ const sl: typeof en = {
   more: 'Več kock',
   throw: 'Vrzi kocke',
   settings: 'Nastavitve',
+  language: 'Jezik',
   mode: 'Igra',
   modes: { ivory: 'Bele kocke', colours: 'Barvne kocke', catan: 'Catan', spinner: 'Korenček' },
   spin: 'Zavrti puščico',
@@ -59,8 +63,18 @@ const sl: typeof en = {
   failed: 'Kock ni bilo mogoče naložiti. Poskusi znova naložiti stran.',
 };
 
-/** `?lang=sl` or `?lang=en` in the address overrides the browser's language. */
-const wanted = new URLSearchParams(location.search).get('lang') ?? navigator.languages?.[0] ?? navigator.language;
-const slovene = wanted.toLowerCase().startsWith('sl');
-export const lang = slovene ? 'sl' : 'en';
-export const t = slovene ? sl : en;
+/** `?lang=sl` or `?lang=en` in the address, else the choice in the settings, else the browser's language. */
+const fromAddress = () => new URLSearchParams(location.search).get('lang');
+
+export let lang: Lang;
+export let t: typeof en;
+
+export function setLang(chosen: Lang): void {
+  lang = chosen;
+  t = { en, sl }[chosen];
+}
+
+export function initLang(saved?: Lang): void {
+  const wanted = fromAddress() ?? saved ?? navigator.languages?.[0] ?? navigator.language;
+  setLang(wanted.toLowerCase().startsWith('sl') ? 'sl' : 'en');
+}

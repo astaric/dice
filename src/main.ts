@@ -1,17 +1,19 @@
 import './style.css';
 import { startAwake, stayAwake } from './awake';
 import { allowShake, canShake, listen, listenMotion } from './input';
-import { t } from './i18n';
-import { CATAN_DICE, HOLD_HEIGHT, MAX_DICE, type Mode } from './limits';
+import { initLang, setLang, t } from './i18n';
+import { CATAN_DICE, HOLD_HEIGHT, MAX_DICE, type Lang, type Mode } from './limits';
 import { TableScene } from './scene';
 import { loadSettings, saveSettings } from './settings';
 import { knock, tick as click, unlockAudio } from './sfx';
-import { clearHistory, showFailure, showHint, showMode, showNote, showResult, showRolling, showSpin, translate, ui } from './ui';
+import { clearHistory, retranslate, showFailure, showHint, showMode, showNote, showResult, showRolling, showSpin, translate, ui } from './ui';
 import { createSpinner } from './spinnerView';
 
 const settings = loadSettings();
+const $note = document.getElementById('note')!;
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
+initLang(settings.lang);
 translate();
 showMode(settings.count, settings.mode);
 startAwake();
@@ -175,6 +177,20 @@ async function start(): Promise<void> {
   }
   ui.fewer.addEventListener('click', () => setCount(settings.count - 1));
   ui.more.addEventListener('click', () => setCount(settings.count + 1));
+
+  for (const input of ui.languages) {
+    input.addEventListener('change', () => {
+      settings.lang = input.value as Lang;
+      saveSettings(settings);
+      // A `?lang=` in the address would undo the choice on the next load.
+      const url = new URL(location.href);
+      url.searchParams.delete('lang');
+      window.history.replaceState(null, '', url);
+      setLang(settings.lang);
+      retranslate(settings.count, settings.mode);
+      if ($note.textContent) showNote(t.shakeDenied);
+    });
+  }
 
   // Browsers allow sound only after a tap or key press.
   for (const type of ['pointerup', 'keydown']) window.addEventListener(type, unlockAudio);

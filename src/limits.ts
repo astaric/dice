@@ -18,3 +18,6 @@ export function traySize(count: number, ratio: number): { hx: number; hz: number
 }
 /** How high dice are carried. */
 export const HOLD_HEIGHT = 2.6;
+
+export const LANGS = ['sl', 'en'] as const;
+export type Lang = (typeof LANGS)[number];

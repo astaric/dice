@@ -13,12 +13,17 @@ export const ui = {
   throwButton: $<HTMLButtonElement>('throw'),
   menu: $('menu'),
   modes: [...document.querySelectorAll<HTMLInputElement>('input[name="mode"]')],
+  languages: [...document.querySelectorAll<HTMLInputElement>('input[name="language"]')],
   stepper: $('stepper'),
   sound: $<HTMLInputElement>('sound'),
   shake: $<HTMLInputElement>('shake'),
 };
 
-const history: string[] = [];
+/** A result is kept as a function, so that it can be written again in another language. */
+type Result = () => { big: string; line: string; event: { kind: string; text: string } | null; spoken: string; short: string };
+
+const history: Result[] = [];
+let hintMode: Mode = 'ivory';
 
 export function translate(): void {
   document.documentElement.lang = lang;
@@ -32,6 +37,8 @@ export function translate(): void {
   $('sound-label').textContent = t.sound;
   $('shake-label').textContent = t.shake;
   $('history').setAttribute('aria-label', t.history);
+  $('language-label').textContent = t.language;
+  for (const input of ui.languages) input.checked = input.value === lang;
 }
 
 /** Catan always takes its own three dice, so the number cannot be changed. The spinner takes none. */
@@ -44,10 +51,15 @@ export function showMode(n: number, mode: Mode): void {
   ui.throwButton.textContent = mode === 'spinner' ? t.spin : t.throw;
 }
 
-export function showHint(mode: Mode): void {
+function writeHint(): void {
   const coarse = matchMedia('(pointer: coarse)').matches;
-  const [touch, keys] = mode === 'spinner' ? [t.spinHint, t.spinHintKeys] : [t.hint, t.hintKeys];
+  const [touch, keys] = hintMode === 'spinner' ? [t.spinHint, t.spinHintKeys] : [t.hint, t.hintKeys];
   $('hint').textContent = coarse ? touch : keys;
+}
+
+export function showHint(mode: Mode): void {
+  hintMode = mode;
+  writeHint();
   $('panel').dataset.view = 'hint';
 }
 
@@ -58,42 +70,58 @@ export function showRolling(): void {
 
 export function showResult(dice: number[], style: DiceStyle): void {
   // In Catan the third die is not a number: only red and yellow add up.
-  const values = style === 'catan' ? dice.slice(0, 2) : dice;
+  const values = style === 'catan' ? dice.slice(0, 2) : [...dice];
   const event = style === 'catan' ? catanEvent(dice[2]) : null;
   const sum = values.reduce((a, b) => a + b, 0);
-  show(
-    String(sum),
-    values.length > 1 ? values.join(' + ') : '',
-    event ? { kind: event, text: t.events[event] } : null,
-    t.total(sum, values) + (event ? `. ${t.events[event]}` : ''),
-    String(sum),
-  );
+  show(() => ({
+    big: String(sum),
+    line: values.length > 1 ? values.join(' + ') : '',
+    event: event ? { kind: event, text: t.events[event] } : null,
+    spoken: t.total(sum, values) + (event ? `. ${t.events[event]}` : ''),
+    short: String(sum),
+  }));
 }
 
 export function showSpin(sector: Sector): void {
-  const [big, line, short] = t.sectors[sector];
-  show(big, line, null, `${big} ${line}`.trim(), short);
+  show(() => {
+    const [big, line, short] = t.sectors[sector];
+    return { big, line, event: null, spoken: `${big} ${line}`.trim(), short };
+  });
 }
 
-function show(big: string, line: string, event: { kind: string; text: string } | null, spoken: string, short: string): void {
-  $('total').textContent = big;
-  $('parts').textContent = line;
-  $('event').textContent = event?.text ?? '';
-  $('event').dataset.event = event?.kind ?? '';
+function show(result: Result): void {
+  history.push(result);
+  writeResult();
   $('panel').dataset.view = 'result';
   $('announce').textContent = '';
-  requestAnimationFrame(() => { $('announce').textContent = spoken; });
-  $('history').replaceChildren(...history.slice(-5).map((v) => {
+  requestAnimationFrame(() => { $('announce').textContent = result().spoken; });
+}
+
+/** The last result, and the earlier ones under it. */
+function writeResult(): void {
+  const last = history.at(-1)?.();
+  $('total').textContent = last?.big ?? '';
+  $('parts').textContent = last?.line ?? '';
+  $('event').textContent = last?.event?.text ?? '';
+  $('event').dataset.event = last?.event?.kind ?? '';
+  $('history').replaceChildren(...history.slice(-6, -1).map((result) => {
     const li = document.createElement('li');
-    li.textContent = v;
+    li.textContent = result().short;
     return li;
   }));
-  history.push(short);
+}
+
+/** Writes everything on screen again after the language has changed, without touching the game. */
+export function retranslate(n: number, mode: Mode): void {
+  translate();
+  showMode(n, mode);
+  writeHint();
+  writeResult();
 }
 
 export function clearHistory(): void {
   history.length = 0;
-  $('history').replaceChildren();
+  writeResult();
 }
 
 export function showNote(text: string): void {
