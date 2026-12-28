@@ -31,6 +31,22 @@ const MAX_FORCE = 700;
 const MAX_SHAKE_SPEED = 45;
 const NO_FORCE: Vec = { x: 0, y: 0, z: 0 };
 
+/**
+ * A stuck die is freed by jiggling the tray in small circles. The first jiggle is too weak to turn over a die that
+ * lies flat; each further one in the same throw is stronger. Strengths are in units of gravity.
+ */
+const NUDGE_TIME = 0.6;
+/** Slow, so that a die on top of another slides off it: at quick jiggles the two move as one. */
+const NUDGE_HZ = 2;
+const NUDGE_FIRST = 0.7;
+const NUDGE_MORE = 0.2;
+const NUDGE_MAX = 1.7;
+/**
+ * A die can jam in a slot narrower than its diagonal, squeezed so hard that no push moves it. After this many jiggles
+ * it is lifted out towards the middle and dropped.
+ */
+const NUDGES_BEFORE_LIFT = 5;
+
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 export class DiceSim {
@@ -57,6 +73,11 @@ export class DiceSim {
   private silent = 0;
   /** While dice are on their way in from outside, the right wall is out of their way. */
   private entering = false;
+  /** Seconds left of the current jiggle, its strength and where on its circle it started, and jiggles so far. */
+  private nudge = 0;
+  private strength = 0;
+  private phase = 0;
+  private nudges = 0;
 
   static async create(hx: number, hz: number, random = cryptoRandom): Promise<DiceSim> {
     await RAPIER.init();
@@ -156,6 +177,7 @@ export class DiceSim {
     });
     this.state = 'rolling';
     this.still = this.rolled = this.left = 0;
+    this.nudge = this.nudges = 0;
   }
 
   /**
@@ -201,6 +223,7 @@ export class DiceSim {
       });
       this.state = 'shaken';
       this.left = 0;
+      this.nudge = this.nudges = 0;
     }
     if (this.state !== 'shaken') return false;
     this.push = push;
@@ -226,9 +249,17 @@ export class DiceSim {
     while (this.state === 'rolling') this.step();
   }
 
-  /** What pulls on the dice now: straight down, or while shaken, the phone's tilt and movement. */
+  /** What pulls on the dice now: straight down, plus any jiggle, or while shaken, the phone's tilt and movement. */
   private pull(): Vec {
-    if (this.state !== 'shaken') return { x: 0, y: -GRAVITY, z: 0 };
+    if (this.state !== 'shaken') {
+      if (this.nudge <= 0) return { x: 0, y: -GRAVITY, z: 0 };
+      this.nudge -= STEP;
+      const t = NUDGE_TIME - this.nudge;
+      // Swells and dies away, so that nothing is jerked.
+      const a = this.strength * GRAVITY * Math.sin(Math.PI * clamp(t / NUDGE_TIME, 0, 1));
+      const turn = this.phase + 2 * Math.PI * NUDGE_HZ * t;
+      return { x: a * Math.cos(turn), y: -GRAVITY, z: a * Math.sin(turn) };
+    }
     this.calm += STEP;
     this.silent += STEP;
     if (this.calm >= SHAKE_END) {
@@ -269,7 +300,8 @@ export class DiceSim {
         b.setLinvel({ x: v.x * k, y: v.y * k, z: v.z * k }, true);
       }
     });
-    if (this.state === 'shaken') return;
+    // A jiggle runs its course before the dice are looked at again.
+    if (this.state === 'shaken' || this.nudge > 0) return;
     this.still = moving ? 0 : this.still + STEP;
     if (this.entering) {
       // A die that fell short or bounced back out hops in after the others.
@@ -278,19 +310,32 @@ export class DiceSim {
     }
     if (this.still < 0.12 && this.rolled < 6) return;
 
-    // At rest: a die that leans on something or sits on another one is knocked loose and rolls again.
+    // At rest: if a die leans on something or sits on another one, the tray is jiggled until it drops.
     const cocked = this.bodies.filter((_, i) => readTop(this.poses[i].q).flatness < 0.995 || Math.abs(this.poses[i].p.y - 0.5) > 0.06);
     if (cocked.length === 0) {
       this.state = 'done';
       return;
     }
-    for (const b of cocked) {
-      const p = b.translation();
-      const a = Math.atan2(-p.z, -p.x) + (this.random() - 0.5) * 2;
-      b.setLinvel({ x: Math.cos(a) * 5, y: 9, z: Math.sin(a) * 5 }, true);
-      b.setAngvel(this.direction(14), true);
+    if (this.nudges >= NUDGES_BEFORE_LIFT) {
+      for (const b of cocked) {
+        b.setTranslation(this.clearSpot(b), true);
+        b.setAngvel(this.direction(10), true);
+      }
     }
+    this.strength = Math.min(NUDGE_MAX, NUDGE_FIRST + NUDGE_MORE * this.nudges++);
+    this.phase = this.random() * 2 * Math.PI;
+    this.nudge = NUDGE_TIME;
     this.still = this.rolled = 0;
+  }
+
+  /** A place just above the felt near the middle, with no other die under it. */
+  private clearSpot(die: RAPIER.RigidBody): Vec {
+    let spot = { x: 0, y: 1.6, z: 0 };
+    for (let i = 0; i < 20; i++) {
+      spot = { x: (this.random() - 0.5) * this.hx, y: 1.6, z: (this.random() - 0.5) * this.hz };
+      if (this.bodies.every((b) => b === die || Math.hypot(b.translation().x - spot.x, b.translation().z - spot.z) > 1.5)) break;
+    }
+    return spot;
   }
 
   private hopIn(): void {
