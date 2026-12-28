@@ -17,6 +17,12 @@ const PRINT_HEIGHT = 64;
 /** The least space between two earlier throws. */
 const PRINT_GAP = 22;
 const PRINT_SHARPNESS = 3;
+/** The instructions printed on the table. */
+const HINT_WIDTH = 280;
+const HINT_LINE = 25;
+const HINT_HEIGHT = 3 * HINT_LINE;
+/** How far above the settings icon their middle is; on the spinner's ground, at least clear of the wheel. */
+const HINT_RISE = 70;
 
 function canvas(size: number, draw: (g: CanvasRenderingContext2D, size: number) => void): HTMLCanvasElement {
   const c = document.createElement('canvas');
@@ -262,6 +268,24 @@ function drawPast(g: CanvasRenderingContext2D, past: Past[], width: number): voi
   });
 }
 
+/** Centred lines, as many words on each as fit. */
+function drawHint(g: CanvasRenderingContext2D, text: string, ink: string): void {
+  g.font = '600 19px system-ui, sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillStyle = ink;
+  const lines: string[] = [];
+  // About the same length each, so that no word is left alone.
+  const total = g.measureText(text).width;
+  const limit = Math.min(HINT_WIDTH, (total / Math.ceil(total / HINT_WIDTH)) * 1.2);
+  for (const word of text.split(' ')) {
+    const longer = lines.length ? `${lines.at(-1)} ${word}` : word;
+    if (lines.length && g.measureText(longer).width <= limit) lines[lines.length - 1] = longer;
+    else lines.push(word);
+  }
+  lines.forEach((line, i) => g.fillText(line, HINT_WIDTH / 2, HINT_HEIGHT / 2 + (i - (lines.length - 1) / 2) * HINT_LINE));
+}
+
 export class TableScene {
   /** Half the width and depth of the table, between the screen edges. */
   hx = 3;
@@ -286,6 +310,12 @@ export class TableScene {
   private pastPrint: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial>;
   /** Where the earlier throws are printed, in CSS pixels. */
   private pastArea = { x: 0, y: 0, width: 0 };
+  private hint: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial>;
+  private hintText = '';
+  /** The middle of the instructions, in CSS pixels. */
+  private hintAt = { x: 0, y: 0 };
+  /** The frame that goes on fading them out. */
+  private fading = 0;
 
   constructor(private element: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas: element, antialias: true });
@@ -342,11 +372,19 @@ export class TableScene {
     this.pastPrint.receiveShadow = true;
     this.pastPrint.visible = false;
 
+    this.hint = new THREE.Mesh(
+      new THREE.PlaneGeometry(1, 1),
+      new THREE.MeshStandardMaterial({ transparent: true, depthWrite: false, roughness: 1 }),
+    );
+    this.hint.rotation.x = -Math.PI / 2;
+    this.hint.receiveShadow = true;
+    this.hint.visible = false;
+
     this.ground.rotation.x = -Math.PI / 2;
     this.ground.position.y = 0.001;
     this.ground.visible = false;
 
-    this.scene.add(this.ground, wood, this.felt, this.print, this.pastPrint, this.lamp, this.lamp.target, new THREE.HemisphereLight('#ffe9cc', '#2a1a10', 0.35));
+    this.scene.add(this.ground, wood, this.felt, this.print, this.pastPrint, this.hint, this.lamp, this.lamp.target, new THREE.HemisphereLight('#ffe9cc', '#2a1a10', 0.35));
   }
 
   /**
@@ -389,6 +427,9 @@ export class TableScene {
     this.pastArea = { x: end, y, width: Math.max(0, end - 16) };
     this.printPast();
 
+    this.hintAt = { x: w / 2, y: y - HINT_RISE };
+    this.printHint();
+
     this.lamp.angle = Math.atan((Math.max(hx, hz) + 3) / 20) + 0.12;
   }
 
@@ -400,6 +441,7 @@ export class TableScene {
     (this.print.material as THREE.MeshStandardMaterial).color.set(shown ? '#ffffff' : '#4a2c10');
     this.drawGround();
     this.printPast();
+    this.printHint();
   }
 
   private drawGround(): void {
@@ -451,6 +493,57 @@ export class TableScene {
     const to = this.pick(x, y + PRINT_HEIGHT / 2, 0);
     this.pastPrint.position.set((from.x + to.x) / 2, 0.002, (from.z + to.z) / 2);
     this.pastPrint.scale.set(to.x - from.x, to.z - from.z, 1);
+  }
+
+  setHint(text: string): void {
+    this.hintText = text;
+    this.printHint();
+  }
+
+  showHint(): void {
+    cancelAnimationFrame(this.fading);
+    this.fading = 0;
+    this.hint.material.opacity = 1;
+    this.hint.visible = true;
+  }
+
+  /** Takes the instructions off the table over this many seconds, drawing by itself: a spin draws nothing here. */
+  fadeHint(seconds: number): void {
+    if (!this.hint.visible || this.fading) return;
+    const began = performance.now();
+    const step = (now: number) => {
+      const left = seconds ? 1 - Math.max(0, now - began) / (seconds * 1000) : 0;
+      this.hint.material.opacity = Math.max(0, left);
+      this.hint.visible = left > 0;
+      this.renderer.render(this.scene, this.camera);
+      this.fading = left > 0 ? requestAnimationFrame(step) : 0;
+    };
+    if (seconds) this.fading = requestAnimationFrame(step);
+    else step(began);
+  }
+
+  private printHint(): void {
+    const { x } = this.hintAt;
+    if (!this.hintText || !x) return;
+    // The wheel reaches 404 of the drawing's 420 down, and would cover the words.
+    const y = this.ground.visible ? Math.max(this.hintAt.y, this.card.y + 404 * this.card.scale + 1.3 * HINT_LINE) : this.hintAt.y;
+    const c = document.createElement('canvas');
+    c.width = HINT_WIDTH * PRINT_SHARPNESS;
+    c.height = HINT_HEIGHT * PRINT_SHARPNESS;
+    const g = c.getContext('2d')!;
+    g.scale(PRINT_SHARPNESS, PRINT_SHARPNESS);
+    // Light on the felt, dark on the spinner's ground, like the settings icon.
+    drawHint(g, this.hintText, this.ground.visible ? '#4a2c10' : '#8fbfa5');
+    const material = this.hint.material;
+    material.map?.dispose();
+    material.map = new THREE.CanvasTexture(c);
+    material.map.colorSpace = THREE.SRGBColorSpace;
+    material.map.anisotropy = this.anisotropy;
+    material.needsUpdate = true;
+    const from = this.pick(x - HINT_WIDTH / 2, y - HINT_HEIGHT / 2, 0);
+    const to = this.pick(x + HINT_WIDTH / 2, y + HINT_HEIGHT / 2, 0);
+    this.hint.position.set((from.x + to.x) / 2, 0.002, (from.z + to.z) / 2);
+    this.hint.scale.set(to.x - from.x, to.z - from.z, 1);
   }
 
   setDice(n: number, style: DiceStyle): void {

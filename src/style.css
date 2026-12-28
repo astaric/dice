@@ -50,7 +50,7 @@ body.shown { opacity: 1; }
 #board { position: absolute; inset: 0; width: 100%; height: 100%; fill: #000; }
 #insets { position: fixed; visibility: hidden; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
 
-/* Placed over the scoreboard's body by script. A total stands in the middle, in Catan with the event beside it; a spin shows pictures instead. */
+/* Placed over the scoreboard's body by script. The words on it are only for a failed load. A total stands in the middle, in Catan with the event beside it; a spin shows pictures instead. */
 #readout {
   position: absolute;
   display: flex;
@@ -74,6 +74,7 @@ body.shown { opacity: 1; }
 [data-view='rolling'] #parts button { pointer-events: none; }
 
 [data-view='hint'] :is(#total, #details),
+[data-view='failed'] :is(#total, #details),
 [data-view='result'] #hint,
 [data-view='rolling'] #hint,
 [data-view='loading'] #readout > *,
@@ -94,7 +95,7 @@ button { font: inherit; color: inherit; border: 0; background: none; cursor: poi
 /* For keyboard and screen reader use; appears when focused. */
 #throw { position: absolute; top: calc(var(--board-bottom) + 8px); left: 50%; translate: -50% 0; padding: 10px 20px; border-radius: 24px; background: #ffc46b; color: #2a1508; }
 #throw:not(:focus-visible) { width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
-#announce, #history { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+#announce, #history, [data-view='hint'] #hint { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
 /* Invisible: the icon is part of the felt. */
 #gear {

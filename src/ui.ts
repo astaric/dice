@@ -34,6 +34,12 @@ const history: Result[] = [];
 let noteUse: (use: Use) => void = () => {};
 let hintMode: Mode = 'ivory';
 let print: (past: Past[]) => void = () => {};
+let printHint: (text: string) => void = () => {};
+
+/** `draw` is called with the instructions whenever they are written. */
+export function onHint(draw: (text: string) => void): void {
+  printHint = draw;
+}
 
 /** `draw` is called with the throws so far, oldest first, whenever they change. */
 export function onHistory(draw: (past: Past[]) => void): void {
@@ -85,7 +91,10 @@ export function showMode(n: number, mode: Mode): void {
 function writeHint(): void {
   const coarse = matchMedia('(pointer: coarse)').matches;
   const [touch, keys] = hintMode === 'spinner' ? [t.spinHint, t.spinHintKeys] : [t.hint, t.hintKeys];
-  $('hint').textContent = coarse ? touch : keys;
+  const text = coarse ? touch : keys;
+  // For screen readers: it is printed on the table (scene.ts).
+  $('hint').textContent = text;
+  printHint(text);
 }
 
 export function showHint(mode: Mode): void {
@@ -202,5 +211,5 @@ export function showUpdate(apply: () => void): void {
 
 export function showFailure(): void {
   $('hint').textContent = t.failed;
-  $('panel').dataset.view = 'hint';
+  $('panel').dataset.view = 'failed';
 }

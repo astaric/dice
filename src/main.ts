@@ -6,7 +6,7 @@ import { CATAN_DICE, HOLD_HEIGHT, MAX_DICE, type Lang, type Mode } from './limit
 import { TableScene } from './scene';
 import { loadSettings, saveSettings } from './settings';
 import { knock, tick as click, unlockAudio } from './sfx';
-import { clearHistory, onHistory, placeBoard, retranslate, showFailure, showHint, showMode, showNote, showResult, showRolling, showSpin, showUpdate, translate, ui } from './ui';
+import { clearHistory, onHint, onHistory, placeBoard, retranslate, showFailure, showHint, showMode, showNote, showResult, showRolling, showSpin, showUpdate, translate, ui } from './ui';
 import { watchForUpdate } from './update';
 import { createSpinner } from './spinnerView';
 
@@ -71,15 +71,22 @@ async function start(): Promise<void> {
   sim.resize(scene.hx, scene.hz, scene.furniture);
   sim.setCount(diceCount());
   const setDice = () => scene.setDice(settings.mode === 'spinner' ? 0 : diceCount(), settings.mode === 'spinner' ? 'ivory' : settings.mode);
-  showHint(settings.mode);
+  onHint((text) => {
+    scene.setHint(text);
+    scene.render(sim.poses);
+  });
+  /** Prints how to play on the table, until the first throw. */
+  const showInstructions = () => {
+    scene.showHint();
+    showHint(settings.mode);
+  };
+  showInstructions();
   onHistory((past) => {
     scene.showPast(past);
     scene.render(sim.poses);
   });
 
   let frame = 0;
-  /** The opening throw only brings the dice to the table: its numbers are not a result. */
-  let opening = false;
   let previous = 0;
   /** A tap scoops the dice up first and lets go after this long. */
   let scoop: { left: number; vx: number; vz: number } | null = null;
@@ -107,7 +114,7 @@ async function start(): Promise<void> {
     const rolling = sim.state === 'rolling' || sim.state === 'shaken';
     sim.advance(dt);
     scene.render(sim.poses);
-    if (rolling && sim.state === 'done' && !opening && settings.mode !== 'spinner') showResult(sim.values, settings.mode);
+    if (rolling && sim.state === 'done' && settings.mode !== 'spinner') showResult(sim.values, settings.mode);
     if (sim.state === 'rolling' || sim.state === 'shaken' || sim.state === 'held') frame = requestAnimationFrame(tick);
   };
 
@@ -128,7 +135,7 @@ async function start(): Promise<void> {
   const ready = () => (spinning() ? !spinner.busy : sim.state === 'ready' || sim.state === 'done');
 
   const beginThrow = () => {
-    opening = false;
+    scene.fadeHint(calm.matches ? 0 : 0.8);
     showRolling();
     stayAwake();
   };
@@ -186,7 +193,6 @@ async function start(): Promise<void> {
 
   /** Lines up a fresh set after the number of dice or the game has changed. */
   const newGame = () => {
-    opening = false;
     saveSettings(settings);
     scoop = null;
     spinner.stop();
@@ -198,7 +204,7 @@ async function start(): Promise<void> {
     scene.render(sim.poses);
     showMode(settings.count, settings.mode);
     clearHistory();
-    showHint(settings.mode);
+    showInstructions();
   };
   const setCount = (n: number) => {
     if (n < 1 || n > MAX_DICE || n === settings.count) return;
@@ -280,7 +286,6 @@ async function start(): Promise<void> {
   if (sim.state !== 'ready') return;
   setDice();
   if (!spinning() && !calm.matches) {
-    opening = true;
     // From beyond the right edge of the screen, level with the middle of the tray.
     sim.toss(scene.pick(window.innerWidth, window.innerHeight / 2, HOLD_HEIGHT).x + 1.5);
     wake();
