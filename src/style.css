@@ -83,16 +83,27 @@ body.shown { opacity: 1; }
 #details:not(:has(> :not(:empty))) { display: none; }
 [data-view='rolling'] :is(#total, #parts, #event) { opacity: 0.22; }
 [data-view='result'] #total { animation: land 0.35s cubic-bezier(0.2, 1.5, 0.4, 1); }
+/* A 7 in Catan: move the robber. */
+#total.robber { display: grid; place-items: center; width: 80px; height: 80px; border-radius: 18px; background: #c62f22; color: #fff; font-size: 62px; }
+[data-view='result'] #total.robber { animation: land 0.35s cubic-bezier(0.2, 1.5, 0.4, 1), robber 0.6s 0.35s 3; }
+@keyframes robber { 50% { box-shadow: 0 0 0 7px #c62f2299; } }
+@media (prefers-reduced-motion: reduce) { [data-view='result'] #total.robber { animation: none; } }
 @keyframes land { from { transform: scale(0.75); } }
 
 button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; touch-action: manipulation; }
 #stepper svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 :focus-visible { outline: 3px solid #ffc46b; outline-offset: 2px; }
 
-#event { display: flex; align-items: center; gap: 8px; }
-#event svg { height: 52px; }
-/* The red die's number, in the gate's colour. */
-#event span { font: 700 52px/1 system-ui, sans-serif; }
+#event { display: flex; align-items: center; }
+/* The pictures with numbers in them are taller. */
+#event svg { height: 68px; }
+#event button { display: block; padding: 0 6px; }
+/* A tap on the ship puts the corrections where the total was. */
+#barbarians { display: none; gap: 6px; }
+#barbarians button { padding: 8px 12px; border-radius: 16px; background: #2b2b2b; font-size: 16px; }
+[data-correcting] #barbarians { display: grid; }
+[data-correcting] #total { display: none; }
+[data-view='rolling'] #event button { pointer-events: none; }
 
 /* For keyboard and screen reader use; appears when focused. */
 #throw { position: absolute; top: calc(var(--board-bottom) + 8px); left: 50%; translate: -50% 0; padding: 10px 20px; border-radius: 24px; background: #ffc46b; color: #2a1508; }

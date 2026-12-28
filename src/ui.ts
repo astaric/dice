@@ -1,5 +1,6 @@
+import { sail, startOver, stepBack, stepsLeft } from './barbarians';
 import { boardLayout, type Board } from './board';
-import { eventHtml } from './catanArt';
+import { gateSvg, shipSvg } from './catanArt';
 import { catanEvent, type CatanEvent } from './faces';
 import { lang, t } from './i18n';
 import { CATAN_DICE, MAX_DICE, type DiceStyle, type Mode } from './limits';
@@ -24,14 +25,16 @@ export const ui = {
 };
 
 /** A result is kept as a function, so that it can be written again in another language. */
-type Result = () => { big: string; spin: Sector | null; used?: Use; event: { kind: CatanEvent; text: string; red: number } | null; spoken: string; short: string };
+type Result = () => { big: string; spin: Sector | null; used?: Use; event: { kind: CatanEvent; text: string; red: number; left: number } | null; robber?: boolean; spoken: string; short: string };
 
 /** A throw as it is printed on the table; in Catan with what the event die showed. A spin is printed as pictures. */
-export interface Past { text: string; mark: CatanEvent | null; red?: number; spin?: { sector: Sector; used?: Use } }
+export interface Past { text: string; mark: CatanEvent | null; red?: number; left?: number; robber?: boolean; spin?: { sector: Sector; used?: Use } }
 
 const history: Result[] = [];
 /** Notes what was used of the last spin. */
 let noteUse: (use: Use) => void = () => {};
+/** Corrects the count shown by the last ship. */
+let noteLeft: (left: number) => void = () => {};
 let hintMode: Mode = 'ivory';
 let print: (past: Past[]) => void = () => {};
 let printHint: (text: string) => void = () => {};
@@ -73,6 +76,8 @@ export function translate(): void {
   $('shake-label').textContent = t.shake;
   $('history').setAttribute('aria-label', t.history);
   $('language-label').textContent = t.language;
+  $('step-back').textContent = t.stepBack;
+  $('start-over').textContent = t.startOver;
   $('update-text').textContent = t.updateReady;
   $('reload').textContent = t.reload;
   for (const input of ui.languages) input.checked = input.value === lang;
@@ -105,21 +110,37 @@ export function showHint(mode: Mode): void {
 
 /** While the dice roll the last result fades, so it is never mistaken for the new one. */
 export function showRolling(): void {
+  showCorrections(false);
   $('panel').dataset.view = 'rolling';
 }
 
-export function showResult(dice: number[], style: DiceStyle): void {
+/** `opening` is the throw the app makes by itself, which does not move the barbarians. */
+export function showResult(dice: number[], style: DiceStyle, opening = false): void {
   // In Catan the third die is not a number: only red and yellow add up.
   const values = style === 'catan' ? dice.slice(0, 2) : [...dice];
   const event = style === 'catan' ? catanEvent(dice[2]) : null;
   const sum = values.reduce((a, b) => a + b, 0);
-  show(() => ({
-    big: String(sum),
-    spin: null,
-    event: event ? { kind: event, text: t.events[event], red: values[0] } : null,
-    spoken: t.total(sum, values) + (event ? `. ${t.events[event]}` : ''),
-    short: String(sum),
-  }));
+  // A 7 in Catan moves the robber: it is marked, so that nobody forgets.
+  const robber = style === 'catan' && sum === 7;
+  let left = 0;
+  if (event === 'ship') {
+    left = opening ? stepsLeft() : sail();
+    noteLeft = (next) => {
+      left = next;
+      writeResult();
+    };
+  }
+  show(() => {
+    const text = !event ? '' : event === 'ship' ? t.barbarians(left) : t.events[event];
+    return {
+      big: String(sum),
+      spin: null,
+      event: event ? { kind: event, text, red: values[0], left } : null,
+      robber,
+      spoken: t.total(sum, values) + (robber ? `. ${t.robber}` : '') + (text ? `. ${text}` : ''),
+      short: String(sum),
+    };
+  });
 }
 
 export function showSpin(sector: Sector): void {
@@ -136,6 +157,7 @@ export function showSpin(sector: Sector): void {
 }
 
 function show(result: Result): void {
+  showCorrections(false);
   history.push(result);
   writeResult();
   $('panel').dataset.view = 'result';
@@ -147,10 +169,11 @@ function show(result: Result): void {
 function writeResult(): void {
   const last = history.at(-1)?.();
   $('total').textContent = last?.big ?? '';
+  $('total').classList.toggle('robber', !!last?.robber);
   // The dice show their own numbers, so only a spin has anything beside the big one.
   writeSpin(last?.spin ?? null, last?.used);
   // Pictures on the board; the words are for the list and for screen readers.
-  $('event').innerHTML = last?.event ? eventHtml(last.event.kind, last.event.red) : '';
+  writeEvent(last?.event ?? null);
   // The current throw too. More than any screen has room for; the print leaves out what does not fit.
   const past = history.slice(-40).map((result) => result());
   $('history').replaceChildren(...past.map(({ short, event }) => {
@@ -158,12 +181,57 @@ function writeResult(): void {
     li.textContent = event ? `${short}, ${event.text}` : short;
     return li;
   }));
-  print(past.map(({ short, event, spin, used }) => ({
+  print(past.map(({ short, event, robber, spin, used }) => ({
+    robber,
     text: short,
     mark: event?.kind ?? null,
     red: event?.red,
+    left: event?.left,
     spin: spin ? { sector: spin, used } : undefined,
   })));
+}
+
+/** A gate, or the ship as a button that opens the corrections. Kept while it is a ship, so that it stays focused. */
+function writeEvent(event: ReturnType<Result>['event']): void {
+  const box = $('event');
+  if (event?.kind !== 'ship') {
+    box.innerHTML = event ? gateSvg(event.kind, event.red) : '';
+    return;
+  }
+  let button = box.querySelector('button');
+  if (!button) {
+    button = document.createElement('button');
+    button.type = 'button';
+    button.setAttribute('aria-expanded', 'false');
+    button.setAttribute('aria-controls', 'barbarians');
+    box.replaceChildren(button);
+  }
+  button.setAttribute('aria-label', event.text);
+  button.innerHTML = shipSvg(event.left);
+}
+
+/** The buttons that correct the count of the barbarians, beside the ship in place of the total. */
+function showCorrections(open: boolean): void {
+  $('panel').toggleAttribute('data-correcting', open);
+  $('event').querySelector('button')?.setAttribute('aria-expanded', String(open));
+}
+
+function correct(left: number): void {
+  noteLeft(left);
+  $('announce').textContent = t.barbarians(left);
+}
+
+$('event').addEventListener('click', (e) => {
+  const button = (e.target as Element).closest('button');
+  if (!button) return;
+  showCorrections(!$('panel').hasAttribute('data-correcting'));
+  if (e.detail) button.blur();
+});
+for (const [id, apply] of [['step-back', stepBack], ['start-over', startOver]] as const) {
+  $(id).addEventListener('click', (e) => {
+    correct(apply());
+    if (e.detail) $(id).blur();
+  });
 }
 
 /** The pictures of a spin. Kept while it is the same one, so that a focused button stays. */
@@ -196,6 +264,8 @@ export function retranslate(n: number, mode: Mode): void {
 
 export function clearHistory(): void {
   history.length = 0;
+  showCorrections(false);
+  noteLeft = () => {};
   noteUse = () => {};
   writeResult();
 }

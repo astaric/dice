@@ -5,7 +5,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { catanEvent, SIDE_VALUES, type CatanEvent } from './faces';
 import { BARE, traySize, type DiceStyle, type Furniture } from './limits';
 import { furnitureFor, type Board } from './board';
-import { drawEvent, GATE_PRINT } from './catanArt';
+import { drawEvent, drawGate, drawShip } from './catanArt';
 import { drawScenery, logIcons, type Placed } from './spinnerArt';
 import type { Past } from './ui';
 import type { Pose } from './sim';
@@ -16,6 +16,8 @@ const PRINT_SIZE = 40;
 const PRINT_HEIGHT = 64;
 /** The least space between two earlier throws. */
 const PRINT_GAP = 22;
+/** The ink of a 7 in Catan: brighter than the scoreboard's box (style.css), to show on the felt. */
+const ROBBER = '#ff5a4d';
 const PRINT_SHARPNESS = 3;
 /** The instructions printed on the table. */
 const HINT_WIDTH = 280;
@@ -204,8 +206,8 @@ function settingsPrint(): THREE.Texture {
   return t;
 }
 
-/** A ship, or a gate with the red die's number beside it. */
-const markWidth = (mark: CatanEvent) => (mark === 'ship' ? 21 : 39);
+/** A ship with the moves left in its sail, or a gate with the red die's number in it. */
+const markWidth = (mark: CatanEvent) => (mark === 'ship' ? 31 : 33);
 /** Between the pictures of one spin. */
 const ICON_GAP = 2;
 
@@ -231,11 +233,16 @@ function drawPast(g: CanvasRenderingContext2D, past: Past[], width: number): voi
   // A full row is spread out to both ends.
   const gap = count < newest.length && count > 1 ? PRINT_GAP + (width - used) / (count - 1) : PRINT_GAP;
   let right = width;
-  newest.slice(0, count).forEach(({ text, mark, red, icons }, age) => {
+  newest.slice(0, count).forEach(({ text, mark, red, left: moves, robber, icons }, age) => {
     const x = right - widths[age] / 2;
     right -= widths[age] + gap;
     g.globalAlpha = Math.max(0.4, 1 - age * 0.12);
     g.fillStyle = ink;
+    if (robber) {
+      // Not faded with age, like the pictures under it.
+      g.globalAlpha = 1;
+      g.fillStyle = ROBBER;
+    }
     if (!icons) g.fillText(text, x, y);
     let left = x - widths[age] / 2;
     for (const icon of icons ?? []) {
@@ -249,19 +256,13 @@ function drawPast(g: CanvasRenderingContext2D, past: Past[], width: number): voi
       g.save();
       // Not faded with age: a faded yellow gate on green felt looks green.
       g.globalAlpha = 1;
-      g.translate(x - markWidth(mark) / 2, y + 25);
-      // The same pictures as on the event die, centred.
-      g.save();
-      g.translate(10.5, 0);
-      g.scale(0.25, 0.25);
-      g.translate(mark === 'ship' ? -52 : -50, mark === 'ship' ? -48 : -52);
-      drawEvent(g, mark, mark === 'ship' ? DARK[1] : GATE_PRINT[mark]);
-      g.restore();
-      if (mark !== 'ship') {
-        // The red die's number, in the gate's colour.
-        g.fillStyle = GATE_PRINT[mark];
-        g.font = "700 22px system-ui, sans-serif";
-        g.fillText(String(red), 31, 1);
+      g.translate(x, y + 25);
+      if (mark === 'ship') {
+        g.scale(0.32, 0.32);
+        drawShip(g, moves!, DARK[1]);
+      } else {
+        g.scale(0.34, 0.34);
+        drawGate(g, mark, red!);
       }
       g.restore();
     }

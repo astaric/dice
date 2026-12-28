@@ -26,7 +26,11 @@ const en = {
   // The buttons on a spin with a choice, and what the log then says.
   use: { step: 'Used 1 step', plank: 'Used the plank', bridge: 'Used the bridge' },
   used: { step: '1', plank: 'plank', bridge: 'bridge' },
-  events: { ship: 'Barbarians advance', trade: 'Yellow gate: trade', politics: 'Blue gate: politics', science: 'Green gate: science' },
+  events: { trade: 'Yellow gate: trade', politics: 'Blue gate: politics', science: 'Green gate: science' },
+  barbarians: (left: number) => (left ? `Barbarians advance, ${left} ${left === 1 ? 'step' : 'steps'} to the attack` : 'The barbarians attack'),
+  robber: 'Move the robber',
+  stepBack: 'Step back',
+  startOver: 'Start over',
   sound: 'Sound',
   shake: 'Shake to throw',
   shakeDenied: 'Motion access was not allowed',
@@ -61,7 +65,13 @@ const sl: typeof en = {
   },
   use: { step: 'Uporabljen 1 korak', plank: 'Uporabljena deska', bridge: 'Uporabljen most' },
   used: { step: '1', plank: 'deska', bridge: 'most' },
-  events: { ship: 'Barbari napredujejo', trade: 'Rumena vrata: trgovina', politics: 'Modra vrata: politika', science: 'Zelena vrata: znanost' },
+  events: { trade: 'Rumena vrata: trgovina', politics: 'Modra vrata: politika', science: 'Zelena vrata: znanost' },
+  barbarians: (left) => (left
+    ? `Barbari napredujejo, do napada še ${left} ${left === 1 ? 'korak' : left === 2 ? 'koraka' : left < 5 ? 'koraki' : 'korakov'}`
+    : 'Barbari napadejo'),
+  robber: 'Premakni roparja',
+  stepBack: 'Korak nazaj',
+  startOver: 'Od začetka',
   sound: 'Zvok',
   shake: 'Stresi za met',
   shakeDenied: 'Dostop do gibanja ni bil dovoljen',

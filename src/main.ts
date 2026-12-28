@@ -117,7 +117,7 @@ async function start(): Promise<void> {
     const rolling = sim.state === 'rolling' || sim.state === 'shaken';
     sim.advance(dt);
     scene.render(sim.poses);
-    if (rolling && sim.state === 'done' && settings.mode !== 'spinner') showResult(sim.values, settings.mode);
+    if (rolling && sim.state === 'done' && settings.mode !== 'spinner') showResult(sim.values, settings.mode, opening);
     if (sim.state === 'rolling' || sim.state === 'shaken' || sim.state === 'held') frame = requestAnimationFrame(tick);
   };
 
@@ -137,7 +137,10 @@ async function start(): Promise<void> {
 
   const ready = () => (spinning() ? !spinner.busy : sim.state === 'ready' || sim.state === 'done');
 
+  /** True for the throw the app makes by itself when it opens. */
+  let opening = false;
   const beginThrow = () => {
+    opening = false;
     scene.fadeHint(calm.matches ? 0 : 0.8);
     showRolling();
     stayAwake();
@@ -290,6 +293,7 @@ async function start(): Promise<void> {
   setDice();
   if (!spinning() && !calm.matches) {
     // From beyond the right edge of the screen, level with the middle of the tray.
+    opening = true;
     sim.toss(scene.pick(window.innerWidth, window.innerHeight / 2, HOLD_HEIGHT).x + 1.5);
     wake();
   }
