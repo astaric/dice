@@ -31,23 +31,34 @@ const MAX_FORCE = 700;
 const MAX_SHAKE_SPEED = 45;
 const NO_FORCE: Vec = { x: 0, y: 0, z: 0 };
 
+const FRICTION = 0.45;
 /**
- * A stuck die is freed by jiggling the tray in small circles. The first jiggle is too weak to turn over a die that
- * lies flat; each further one in the same throw is stronger. Strengths are in units of gravity.
+ * A die that is almost settled (on the felt, tilted less than this) is eased flat by micro-shakes, too small to see as
+ * such: it loses its friction and trembles until it has slid down.
  */
-const NUDGE_TIME = 0.6;
-/** Slow, so that a die on top of another slides off it: at quick jiggles the two move as one. */
-const NUDGE_HZ = 2;
-const NUDGE_FIRST = 0.7;
-const NUDGE_MORE = 0.2;
-const NUDGE_MAX = 1.7;
-/**
- * A die can jam in a slot narrower than its diagonal, squeezed so hard that no push moves it. After this many jiggles
- * it is lifted out towards the middle and dropped.
- */
-const NUDGES_BEFORE_LIFT = 5;
+const SETTLED_TILT = (15 * Math.PI) / 180;
+/** Speed change per second of trembling, in random directions. */
+const SLIP_KICK = 24;
+/** Keeps a slipping die from skating across the table. */
+const SLIP_DAMPING = 3;
+/** After this many seconds of trembling the die counts as undecided after all. */
+const SLIP_END = 2;
+
+/** A die picked up as by a hand: how long setting it down takes, and how high it is lifted. */
+const CARRY_TIME = 1.2;
+const CARRY_HEIGHT = 2.2;
+/** A die thrown again: lifted, then swung quickly towards where there is room and let go. */
+const LIFT_TIME = 0.5;
+const SWING_TIME = 0.15;
+const THROW_SLOWEST = 10;
+const THROW_FASTEST = 18;
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+/** 0 until `from`, 1 after `to`, and smooth in between. */
+const ease = (u: number, from: number, to: number) => {
+  const t = clamp((u - from) / (to - from), 0, 1);
+  return t * t * (3 - 2 * t);
+};
 
 export class DiceSim {
   state: State = 'ready';
@@ -73,11 +84,14 @@ export class DiceSim {
   private silent = 0;
   /** While dice are on their way in from outside, the right wall is out of their way. */
   private entering = false;
-  /** Seconds left of the current jiggle, its strength and where on its circle it started, and jiggles so far. */
-  private nudge = 0;
-  private strength = 0;
-  private phase = 0;
-  private nudges = 0;
+  /** Dice that are slipping loose, and for how many seconds. */
+  private slipping = new Set<RAPIER.RigidBody>();
+  private slipped = 0;
+  /**
+   * The die in the hand: where from and to, and for how many seconds. An undecided one is thrown again, any other is
+   * set down. In the hand it does not turn. For a throw, `to` only gives the direction and how far.
+   */
+  private carried?: { die: number; from: Vec; to: Vec; time: number; rethrow: boolean };
 
   static async create(hx: number, hz: number, random = cryptoRandom): Promise<DiceSim> {
     await RAPIER.init();
@@ -99,11 +113,14 @@ export class DiceSim {
     for (const b of this.bodies) this.world.removeRigidBody(b);
     this.bodies = [];
     this.poses = [];
+    this.carried = undefined;
     for (let i = 0; i < n; i++) {
       const body = this.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setCcdEnabled(true).setCanSleep(false));
       const half = 0.5 - ROUND;
       this.world.createCollider(
-        RAPIER.ColliderDesc.roundCuboid(half, half, half, ROUND).setRestitution(0.35).setFriction(0.45).setDensity(1),
+        RAPIER.ColliderDesc.roundCuboid(half, half, half, ROUND).setRestitution(0.35).setFriction(FRICTION).setDensity(1)
+          // The lower friction of the two counts, so that a slipping die also slides on the felt.
+          .setFrictionCombineRule(RAPIER.CoefficientCombineRule.Average),
         body,
       );
       this.bodies.push(body);
@@ -139,7 +156,9 @@ export class DiceSim {
   /** Picks the dice up. Each gets a new, uniformly random orientation, so nothing carries over between throws. */
   grab(x: number, z: number): void {
     this.setEntering(false);
+    this.grip();
     this.state = 'held';
+    this.carried = undefined;
     this.moveHold(x, z);
     this.spins = this.poses.map(() => this.direction(6 + this.random() * 5));
     this.poses.forEach((pose) => { pose.q = this.orientation(); });
@@ -166,6 +185,7 @@ export class DiceSim {
   release(vx: number, vz: number): void {
     const speed = Math.hypot(vx, vz);
     const k = speed > MAX_SPEED ? MAX_SPEED / speed : 1;
+    this.grip();
     this.bodies.forEach((b, i) => {
       const slot = this.slot(i);
       this.poses[i].p = slot;
@@ -177,7 +197,6 @@ export class DiceSim {
     });
     this.state = 'rolling';
     this.still = this.rolled = this.left = 0;
-    this.nudge = this.nudges = 0;
   }
 
   /**
@@ -212,6 +231,8 @@ export class DiceSim {
     const starts = this.state !== 'shaken' && this.state !== 'held' && strength > SHAKE_START;
     if (starts) {
       const resting = this.state !== 'rolling';
+      this.grip();
+      this.carried = undefined;
       this.bodies.forEach((b, i) => {
         if (!resting) return;
         // Hard shaking pins dice to a wall, where they slide without turning over. So, as with any throw, each one
@@ -223,7 +244,6 @@ export class DiceSim {
       });
       this.state = 'shaken';
       this.left = 0;
-      this.nudge = this.nudges = 0;
     }
     if (this.state !== 'shaken') return false;
     this.push = push;
@@ -249,17 +269,9 @@ export class DiceSim {
     while (this.state === 'rolling') this.step();
   }
 
-  /** What pulls on the dice now: straight down, plus any jiggle, or while shaken, the phone's tilt and movement. */
+  /** What pulls on the dice now: straight down, or while shaken, the phone's tilt and movement. */
   private pull(): Vec {
-    if (this.state !== 'shaken') {
-      if (this.nudge <= 0) return { x: 0, y: -GRAVITY, z: 0 };
-      this.nudge -= STEP;
-      const t = NUDGE_TIME - this.nudge;
-      // Swells and dies away, so that nothing is jerked.
-      const a = this.strength * GRAVITY * Math.sin(Math.PI * clamp(t / NUDGE_TIME, 0, 1));
-      const turn = this.phase + 2 * Math.PI * NUDGE_HZ * t;
-      return { x: a * Math.cos(turn), y: -GRAVITY, z: a * Math.sin(turn) };
-    }
+    if (this.state !== 'shaken') return { x: 0, y: -GRAVITY, z: 0 };
     this.calm += STEP;
     this.silent += STEP;
     if (this.calm >= SHAKE_END) {
@@ -279,6 +291,7 @@ export class DiceSim {
   }
 
   private step(): void {
+    if (this.carried) this.carryOne();
     const g = this.pull();
     this.world.gravity = g;
     const before = this.bodies.map((b) => b.linvel());
@@ -300,8 +313,12 @@ export class DiceSim {
         b.setLinvel({ x: v.x * k, y: v.y * k, z: v.z * k }, true);
       }
     });
-    // A jiggle runs its course before the dice are looked at again.
-    if (this.state === 'shaken' || this.nudge > 0) return;
+    // Nothing is judged until the hand is empty.
+    if (this.state === 'shaken' || this.carried) return;
+    if (this.slipping.size > 0) {
+      this.tremble();
+      return;
+    }
     this.still = moving ? 0 : this.still + STEP;
     if (this.entering) {
       // A die that fell short or bounced back out hops in after the others.
@@ -310,32 +327,213 @@ export class DiceSim {
     }
     if (this.still < 0.12 && this.rolled < 6) return;
 
-    // At rest: if a die leans on something or sits on another one, the tray is jiggled until it drops.
-    const cocked = this.bodies.filter((_, i) => readTop(this.poses[i].q).flatness < 0.995 || Math.abs(this.poses[i].p.y - 0.5) > 0.06);
+    // At rest: dice that are not lying flat on the felt are seen to.
+    this.grip();
+    const cocked = this.bodies.map((_, i) => i).filter((i) => this.cocked(this.bodies[i]));
     if (cocked.length === 0) {
       this.state = 'done';
       return;
     }
-    if (this.nudges >= NUDGES_BEFORE_LIFT) {
-      for (const b of cocked) {
-        b.setTranslation(this.clearSpot(b), true);
-        b.setAngvel(this.direction(10), true);
+    this.still = this.rolled = 0;
+    const highest = (dice: number[]) =>
+      dice.sort((a, b) => this.bodies[b].translation().y - this.bodies[a].translation().y)[0];
+
+    // A die lying on another one is set down beside it, showing what it showed.
+    const stacked = highest(cocked.filter((i) => this.stacked(this.bodies[i])));
+    if (stacked !== undefined) {
+      const to = this.nearestSpot(stacked);
+      if (to) return this.pickUp(stacked, to);
+    }
+    // An undecided one is thrown again.
+    const undecided = highest(cocked.filter((i) => !this.almostSettled(this.bodies[i])));
+    if (undecided !== undefined) return this.pickUp(undecided, this.quietSpot(undecided), true);
+
+    this.holdFlat();
+    for (const i of cocked) this.slip(this.bodies[i], true);
+    this.slipped = 0;
+  }
+
+  /** Holds the dice that lie flat on the felt where they are, while another one is seen to. */
+  private holdFlat(): void {
+    for (const b of this.bodies) if (!this.cocked(b)) b.setBodyType(RAPIER.RigidBodyType.Fixed, true);
+  }
+
+  private cocked(b: RAPIER.RigidBody): boolean {
+    return readTop(b.rotation()).flatness < 0.995 || Math.abs(b.translation().y - 0.5) > 0.06;
+  }
+
+  private almostSettled(b: RAPIER.RigidBody): boolean {
+    // A die tilted on the felt has its middle a little higher than a flat one.
+    return readTop(b.rotation()).flatness >= Math.cos(SETTLED_TILT) && b.translation().y < 0.7;
+  }
+
+  /** A face clearly up, a whole die above the felt: lying on another die. */
+  private stacked(b: RAPIER.RigidBody): boolean {
+    return readTop(b.rotation()).flatness >= Math.cos(SETTLED_TILT) && b.translation().y > 1.3;
+  }
+
+  /** Whether there is room for the die on the felt there. */
+  private free(die: number, x: number, z: number): boolean {
+    const { blocks, corner, nooks } = this.furniture;
+    const room = 0.75;
+    return Math.abs(x) < this.hx - room && Math.abs(z) < this.hz - room
+      && this.bodies.every((b, i) => i === die || Math.hypot(b.translation().x - x, b.translation().z - z) > 2 * room)
+      && blocks.every((b) => Math.abs(x - b.x) > b.hx + room || Math.abs(z - b.z) > b.hz + room)
+      && (corner === 0 || this.hx - Math.abs(x) + this.hz - Math.abs(z) > corner * (2 - Math.SQRT2) + room * Math.SQRT2)
+      && nooks.every((n) => Math.hypot(x - n.x, z - n.z) > n.round + room);
+  }
+
+  private nearestSpot(die: number): Vec | undefined {
+    const from = this.bodies[die].translation();
+    for (let r = 1.25; r < 2 * (this.hx + this.hz); r += 0.25) {
+      const start = this.random() * 2 * Math.PI;
+      for (let i = 0; i < 24; i++) {
+        const a = start + (i * Math.PI) / 12;
+        const x = from.x + Math.cos(a) * r;
+        const z = from.z + Math.sin(a) * r;
+        if (this.free(die, x, z)) return { x, y: 0.5, z };
       }
     }
-    this.strength = Math.min(NUDGE_MAX, NUDGE_FIRST + NUDGE_MORE * this.nudges++);
-    this.phase = this.random() * 2 * Math.PI;
-    this.nudge = NUDGE_TIME;
+    return undefined;
+  }
+
+  /** A place with much room around it: the best of a number of random ones. */
+  private quietSpot(die: number): Vec {
+    let best = { x: 0, y: CARRY_HEIGHT, z: 0 };
+    let most = -1;
+    for (let i = 0; i < 80; i++) {
+      const x = (this.random() * 2 - 1) * this.hx;
+      const z = (this.random() * 2 - 1) * this.hz;
+      if (!this.free(die, x, z)) continue;
+      const room = Math.min(
+        this.hx - Math.abs(x), this.hz - Math.abs(z),
+        ...this.bodies.filter((_, j) => j !== die).map((b) => Math.hypot(b.translation().x - x, b.translation().z - z) / 2),
+      );
+      if (room <= most) continue;
+      most = room;
+      best = { x, y: CARRY_HEIGHT, z };
+    }
+    return best;
+  }
+
+  private pickUp(die: number, to: Vec, rethrow = false): void {
+    this.grip();
+    const b = this.bodies[die];
+    // Out of the way of the others, which carry on as the physics has it: one that leaned on this die falls.
+    b.collider(0).setCollisionGroups(0);
+    b.setGravityScale(0, true);
+    this.carried = { die, from: { ...b.translation() }, to, time: 0, rethrow };
+  }
+
+  /** One step of the hand. */
+  private carryOne(): void {
+    const c = this.carried!;
+    c.time += STEP;
+    if (c.rethrow) this.swing();
+    else this.setDown();
+  }
+
+  /** Up, across and down again. */
+  private setDown(): void {
+    const c = this.carried!;
+    const u = Math.min(1, c.time / CARRY_TIME);
+    const across = ease(u, 0.15, 0.85);
+    this.hand({
+      x: c.from.x + (c.to.x - c.from.x) * across,
+      y: c.from.y + (CARRY_HEIGHT - c.from.y) * ease(u, 0, 0.3) - (CARRY_HEIGHT - c.to.y) * ease(u, 0.7, 1),
+      z: c.from.z + (c.to.z - c.from.z) * across,
+    });
+    // Another die may have fallen where this one was to be set down.
+    if (u >= 0.6 && u - STEP / CARRY_TIME < 0.6 && !this.free(c.die, c.to.x, c.to.z)) {
+      const to = this.nearestSpot(c.die);
+      if (to) return this.pickUp(c.die, to);
+    }
+    if (u < 1) return;
+    this.grip();
+    this.carried = undefined;
     this.still = this.rolled = 0;
   }
 
-  /** A place just above the felt near the middle, with no other die under it. */
-  private clearSpot(die: RAPIER.RigidBody): Vec {
-    let spot = { x: 0, y: 1.6, z: 0 };
-    for (let i = 0; i < 20; i++) {
-      spot = { x: (this.random() - 0.5) * this.hx, y: 1.6, z: (this.random() - 0.5) * this.hz };
-      if (this.bodies.every((b) => b === die || Math.hypot(b.translation().x - spot.x, b.translation().z - spot.z) > 1.5)) break;
+  /** Up, then faster and faster forwards, and let go with the top of the die rolling ahead. */
+  private swing(): void {
+    const c = this.carried!;
+    const far = Math.hypot(c.to.x - c.from.x, c.to.z - c.from.z);
+    const dx = far > 0.01 ? (c.to.x - c.from.x) / far : 1;
+    const dz = far > 0.01 ? (c.to.z - c.from.z) / far : 0;
+    const speed = clamp(far * 2, THROW_SLOWEST, THROW_FASTEST);
+    const t = clamp(c.time - LIFT_TIME, 0, SWING_TIME);
+    const gone = (speed * t * t) / (2 * SWING_TIME);
+    const p = {
+      x: clamp(c.from.x + dx * gone, 0.6 - this.hx, this.hx - 0.6),
+      y: c.from.y + (CARRY_HEIGHT - c.from.y) * ease(c.time / LIFT_TIME, 0, 1),
+      z: clamp(c.from.z + dz * gone, 0.6 - this.hz, this.hz - 0.6),
+    };
+    this.hand(p);
+    if (c.time < LIFT_TIME + SWING_TIME) return;
+    this.grip();
+    const b = this.bodies[c.die];
+    // As for any throw, a new, uniformly random orientation, so nothing carries over. The spin hides the change.
+    b.setRotation(this.orientation(), true);
+    const v = speed * (0.9 + this.random() * 0.2);
+    b.setLinvel({ x: dx * v, y: 0, z: dz * v }, true);
+    // About the level axis across the way it goes.
+    const w = v * (1.2 + this.random() * 0.4);
+    const wobble = this.direction(3);
+    b.setAngvel({ x: dz * w + wobble.x, y: wobble.y, z: -dx * w + wobble.z }, true);
+    // It does not disturb what has already settled.
+    this.holdFlat();
+    this.carried = undefined;
+    this.still = this.rolled = 0;
+  }
+
+  /** Puts the die in the hand there. */
+  private hand(p: Vec): void {
+    const die = this.carried!.die;
+    const b = this.bodies[die];
+    b.setTranslation(p, true);
+    b.setLinvel(NO_FORCE, true);
+    b.setAngvel(NO_FORCE, true);
+    this.poses[die] = { p, q: { ...b.rotation() } };
+  }
+
+  private slip(b: RAPIER.RigidBody, on: boolean): void {
+    const c = b.collider(0);
+    c.setFriction(on ? 0 : FRICTION);
+    c.setFrictionCombineRule(on ? RAPIER.CoefficientCombineRule.Min : RAPIER.CoefficientCombineRule.Average);
+    b.setLinearDamping(on ? SLIP_DAMPING : 0);
+    if (on) this.slipping.add(b);
+    else this.slipping.delete(b);
+  }
+
+  /** Ends the micro-shakes, the hand's hold and any holding still: every die is an ordinary one again. */
+  private grip(): void {
+    for (const b of this.slipping) this.slip(b, false);
+    for (const b of this.bodies) {
+      b.setBodyType(RAPIER.RigidBodyType.Dynamic, true);
+      b.setGravityScale(1, true);
+      b.collider(0).setCollisionGroups(0xffffffff);
     }
-    return spot;
+  }
+
+  /** One step of the micro-shakes. A die grips again as soon as it lies flat on the felt. */
+  private tremble(): void {
+    this.slipped += STEP;
+    for (const b of this.slipping) {
+      if (!this.cocked(b) || this.stacked(b)) {
+        this.slip(b, false);
+        continue;
+      }
+      const v = b.linvel();
+      const a = this.random() * 2 * Math.PI;
+      const k = SLIP_KICK * STEP;
+      b.setLinvel({ x: v.x + Math.cos(a) * k, y: v.y, z: v.z + Math.sin(a) * k }, true);
+    }
+    const [stuck] = this.slipping;
+    if (this.slipped < SLIP_END || !stuck) return;
+    const die = this.bodies.indexOf(stuck);
+    this.slip(stuck, false);
+    for (const b of this.slipping) this.slip(b, false);
+    this.pickUp(die, this.quietSpot(die), true);
   }
 
   private hopIn(): void {

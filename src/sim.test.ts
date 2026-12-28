@@ -3,7 +3,7 @@ import { Quaternion, Vector3 } from 'three';
 import { boardLayout, furnitureFor } from './board';
 import { readTop, SIDE_VALUES } from './faces';
 import { traySize } from './limits';
-import { DiceSim, MAX_SPEED } from './sim';
+import { DiceSim, MAX_SPEED, type Vec } from './sim';
 import { seeded } from './test/seeded';
 
 /** Narrowest, square and widest tray. */
@@ -95,6 +95,85 @@ describe('throwing', () => {
         }
       }
     }
+  });
+
+  it('carries a die off another one, without changing the score or moving the rest', async () => {
+    const sim = await DiceSim.create(5, 7, seeded(13));
+    sim.setCount(3);
+    const inside = sim as unknown as { bodies: { setTranslation(p: object, wake: boolean): void; setRotation(q: object, wake: boolean): void }[] };
+    [{ x: 0, y: 0.5, z: 0 }, { x: 0.1, y: 1.5, z: 0.05 }, { x: 2, y: 0.5, z: 0 }].forEach((p, i) => {
+      inside.bodies[i].setTranslation(p, true);
+      inside.bodies[i].setRotation(sim.poses[i].q, true);
+      sim.poses[i].p = p;
+    });
+    sim.state = 'rolling';
+    const values = sim.values;
+    sim.finish();
+    expect(sim.values).toEqual(values);
+    [[0, 0], [2, 0]].forEach(([x, z], n) => {
+      const { p } = sim.poses[n * 2];
+      expect(p.x).toBeCloseTo(x, 2);
+      expect(p.z).toBeCloseTo(z, 2);
+    });
+    const top = sim.poses[1].p;
+    expect(top.y).toBeCloseTo(0.5, 1);
+    for (const i of [0, 2]) expect(Math.hypot(top.x - sim.poses[i].p.x, top.z - sim.poses[i].p.z)).toBeGreaterThan(1.4);
+  });
+
+  it('throws an undecided die again, somewhere with room, without moving the rest', async () => {
+    const sim = await DiceSim.create(5, 7, seeded(17));
+    sim.setCount(3);
+    const inside = sim as unknown as { bodies: { setTranslation(p: object, wake: boolean): void; setRotation(q: object, wake: boolean): void }[] };
+    const tilted = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), Math.PI / 5);
+    [{ x: 0, y: 0.5, z: 0 }, { x: 4.4, y: 0.8, z: 0 }, { x: 2, y: 0.5, z: 0 }].forEach((p, i) => {
+      inside.bodies[i].setTranslation(p, true);
+      inside.bodies[i].setRotation(i === 1 ? tilted : sim.poses[i].q, true);
+      sim.poses[i].p = p;
+    });
+    sim.state = 'rolling';
+    // As if it had been leaning there for long: looked at straight away, before it can fall flat by itself.
+    (sim as unknown as { rolled: number }).rolled = 6;
+    let highest = 0;
+    let thrown = false;
+    const die = (sim as unknown as { bodies: { linvel(): Vec; angvel(): Vec }[] }).bodies[1];
+    for (let t = 0; t < 10 && sim.state === 'rolling'; t += 1 / 120) {
+      sim.advance(1 / 120);
+      highest = Math.max(highest, sim.poses[1].p.y);
+      const v = die.linvel();
+      const w = die.angvel();
+      if (thrown || Math.hypot(v.x, v.z) < 8) continue;
+      thrown = true;
+      // The top of the die moves the way it is thrown.
+      expect(-w.z * v.x + w.x * v.z).toBeGreaterThan(0);
+    }
+    expect(thrown).toBe(true);
+    expect(sim.state).toBe('done');
+    expect(highest).toBeGreaterThan(2);
+    [[0, 0], [2, 0]].forEach(([x, z], n) => {
+      const { p } = sim.poses[n * 2];
+      expect(p.x).toBeCloseTo(x, 2);
+      expect(p.z).toBeCloseTo(z, 2);
+    });
+  });
+
+  it('lets the other dice fall while one is in the hand', async () => {
+    const sim = await DiceSim.create(5, 7, seeded(19));
+    sim.setCount(2);
+    const inside = sim as unknown as { rolled: number; bodies: { setTranslation(p: object, wake: boolean): void; setRotation(q: object, wake: boolean): void }[] };
+    const tilted = new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), Math.PI / 5);
+    // The first floats as if on another die, and is picked up; the second hangs tilted in the air.
+    [{ x: 0, y: 1.5, z: 0 }, { x: 3, y: 1.2, z: 0 }].forEach((p, i) => {
+      inside.bodies[i].setTranslation(p, true);
+      inside.bodies[i].setRotation(i === 1 ? tilted : sim.poses[i].q, true);
+      sim.poses[i].p = p;
+    });
+    sim.state = 'rolling';
+    inside.rolled = 6;
+    for (let t = 0; t < 36; t++) sim.advance(1 / 60);
+    expect(sim.poses[0].p.y).toBeGreaterThan(2);
+    expect(sim.poses[1].p.y).toBeLessThan(0.7);
+    sim.finish();
+    expect(sim.state).toBe('done');
   });
 
   it('keeps the faces when the table shrinks under resting dice', async () => {
