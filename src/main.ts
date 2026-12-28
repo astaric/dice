@@ -236,6 +236,11 @@ async function start(): Promise<void> {
   if (import.meta.env.DEV) Object.assign(window, { __dice: { sim, scene } });
 }
 
+// Only in a build: the dev server has no sw.js, and must never serve saved files.
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  navigator.serviceWorker.register('./sw.js').catch((error) => console.warn('No offline support:', error));
+}
+
 start().catch((error) => {
   console.error(error);
   showFailure();
