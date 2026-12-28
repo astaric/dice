@@ -51,7 +51,7 @@ async function start(): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve));
 
   const scene = new TableScene(ui.canvas);
-  const layout = () => scene.layout(diceCount(), placeBoard(), ui.gear.getBoundingClientRect());
+  const layout = () => scene.layout(diceCount(), placeBoard(), ui.gear.getBoundingClientRect(), ui.tray.getBoundingClientRect());
   const spinnerElement = document.getElementById('spinner')!;
   /** Shows the dice tray or the spinner. */
   const setTable = () => {

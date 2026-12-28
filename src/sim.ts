@@ -361,7 +361,8 @@ export class DiceSim {
           .setTranslation(b.x, 4, b.z).setRestitution(0.5).setFriction(0.2),
       );
       this.walls.push(block);
-      if (b.x + b.hx > hx - 0.1) this.doorway.push(block);
+      // Not the strip along the top, which spans the whole width.
+      if (b.x + b.hx > hx - 0.1 && b.x - b.hx > -hx) this.doorway.push(block);
     }
     // A rounded screen corner is cut off straight, along the tangent of its curve.
     const r = this.furniture.corner;

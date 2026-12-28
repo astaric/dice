@@ -23,6 +23,9 @@ const en = {
     bridge: ['1', 'step or bridge', '1 or bridge'],
     mole: ['Mole', '', 'mole'],
   },
+  // The buttons on a spin with a choice, and what the log then says.
+  use: { step: 'Used 1 step', plank: 'Used the plank', bridge: 'Used the bridge' },
+  used: { step: '1', plank: 'plank', bridge: 'bridge' },
   events: { ship: 'Barbarians advance', trade: 'Yellow gate: trade', politics: 'Blue gate: politics', science: 'Green gate: science' },
   sound: 'Sound',
   shake: 'Shake to throw',
@@ -56,6 +59,8 @@ const sl: typeof en = {
     bridge: ['1', 'korak ali most', '1 ali most'],
     mole: ['Krt', '', 'krt'],
   },
+  use: { step: 'Uporabljen 1 korak', plank: 'Uporabljena deska', bridge: 'Uporabljen most' },
+  used: { step: '1', plank: 'deska', bridge: 'most' },
   events: { ship: 'Barbari napredujejo', trade: 'Rumena vrata: trgovina', politics: 'Modra vrata: politika', science: 'Zelena vrata: znanost' },
   sound: 'Zvok',
   shake: 'Stresi za met',

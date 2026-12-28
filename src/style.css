@@ -50,7 +50,7 @@ body.shown { opacity: 1; }
 #board { position: absolute; inset: 0; width: 100%; height: 100%; fill: #000; }
 #insets { position: fixed; visibility: hidden; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
 
-/* Placed over the scoreboard's body by script. The total stands to the left of the rest. */
+/* Placed over the scoreboard's body by script. A total stands in the middle, in Catan with the event beside it; a spin shows pictures instead. */
 #readout {
   position: absolute;
   display: flex;
@@ -62,13 +62,16 @@ body.shown { opacity: 1; }
   text-align: left;
 }
 #readout > *, #details > * { transition: opacity 0.2s; }
-#readout :empty { display: none; }
+#readout :is(div, p):empty { display: none; }
 #hint { max-width: 15em; font-size: 19px; text-align: center; white-space: normal; text-wrap: balance; }
 #total { font: 600 70px/1 ui-serif, 'New York', Cambria, 'Times New Roman', serif; font-variant-numeric: lining-nums tabular-nums; }
 #details { display: grid; justify-items: start; }
-#parts { color: var(--muted); font-size: 19px; font-variant-numeric: tabular-nums; }
-/* A single number stands alone in the middle. */
-#readout:has(#parts:empty):has(#event:empty) { flex-direction: column; }
+#parts { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 28px; }
+#parts svg { width: auto; height: 56px; display: block; }
+#parts button { padding: 6px; }
+/* The one not used fades. While the arrow turns, the last spin is settled. */
+#parts:has([aria-pressed='true']) [aria-pressed='false'] { opacity: 0.25; }
+[data-view='rolling'] #parts button { pointer-events: none; }
 
 [data-view='hint'] :is(#total, #details),
 [data-view='result'] #hint,
@@ -80,14 +83,13 @@ body.shown { opacity: 1; }
 @keyframes land { from { transform: scale(0.75); } }
 
 button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; touch-action: manipulation; }
-button svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+#stepper svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 :focus-visible { outline: 3px solid #ffc46b; outline-offset: 2px; }
 
-#event { font-size: 17px; font-weight: 600; }
-#event[data-event='ship'] { color: var(--cream); }
-#event[data-event='trade'] { color: #ffcb3d; }
-#event[data-event='politics'] { color: #7fb2ff; }
-#event[data-event='science'] { color: #6fd694; }
+#event { display: flex; align-items: center; gap: 8px; }
+#event svg { height: 52px; }
+/* The red die's number, in the gate's colour. */
+#event span { font: 700 52px/1 system-ui, sans-serif; }
 
 /* For keyboard and screen reader use; appears when focused. */
 #throw { position: absolute; top: calc(var(--board-bottom) + 8px); left: 50%; translate: -50% 0; padding: 10px 20px; border-radius: 24px; background: #ffc46b; color: #2a1508; }

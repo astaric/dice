@@ -5,6 +5,8 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { catanEvent, SIDE_VALUES, type CatanEvent } from './faces';
 import { BARE, traySize, type DiceStyle, type Furniture } from './limits';
 import { furnitureFor, type Board } from './board';
+import { drawEvent, GATE_PRINT } from './catanArt';
+import { drawScenery, logIcons, type Placed } from './spinnerArt';
 import type { Past } from './ui';
 import type { Pose } from './sim';
 
@@ -15,7 +17,6 @@ const PRINT_HEIGHT = 64;
 /** The least space between two earlier throws. */
 const PRINT_GAP = 22;
 const PRINT_SHARPNESS = 3;
-const GATE_PRINT: Record<Exclude<CatanEvent, 'ship'>, string> = { trade: '#ffcb3d', politics: '#7fb2ff', science: '#6fd694' };
 
 function canvas(size: number, draw: (g: CanvasRenderingContext2D, size: number) => void): HTMLCanvasElement {
   const c = document.createElement('canvas');
@@ -111,24 +112,6 @@ function pipMaterial(value: number, { body, pip }: Look, anisotropy: number): TH
   });
 }
 
-/** The barbarian ship, drawn on a 100 x 100 face. */
-function drawShip(g: CanvasRenderingContext2D, ink: string): void {
-  g.fillStyle = ink;
-  g.fill(new Path2D('M10 62 Q16 66 24 66 L76 66 Q86 64 90 50 L94 52 Q92 76 72 84 L30 84 Q14 80 10 62 Z'));
-  g.fill(new Path2D('M48 12 h4 v54 h-4 Z'));
-  g.fill(new Path2D('M26 22 Q50 30 74 22 Q66 40 74 56 Q50 62 26 56 Q34 40 26 22 Z'));
-  g.fill(new Path2D('M52 10 L68 14 L52 19 Z'));
-}
-
-/** A city gate: two towers, the wall between them and an open doorway. */
-function drawGate(g: CanvasRenderingContext2D, ink: string): void {
-  g.fillStyle = ink;
-  g.fill(new Path2D(
-    'M12 84 V20 h7 v8 h5 v-8 h7 v8 h5 v-8 h5 v26 h4 v-7 h10 v7 h4 V20 h5 v8 h5 v-8 h7 v8 h5 v-8 h7 v64 '
-    + 'H62 V68 a12 12 0 0 0 -24 0 v16 Z',
-  ));
-}
-
 function eventMaterial(event: CatanEvent, anisotropy: number): THREE.Material {
   const draw = (g: CanvasRenderingContext2D, s: number, ink: string) => {
     g.save();
@@ -136,8 +119,7 @@ function eventMaterial(event: CatanEvent, anisotropy: number): THREE.Material {
     // Kept clear of the rounded edges.
     g.translate(9, 9);
     g.scale(0.82, 0.82);
-    if (event === 'ship') drawShip(g, ink);
-    else drawGate(g, ink);
+    drawEvent(g, event, ink);
     g.restore();
   };
   return faceMaterial(
@@ -216,45 +198,64 @@ function settingsPrint(): THREE.Texture {
   return t;
 }
 
+/** A ship, or a gate with the red die's number beside it. */
+const markWidth = (mark: CatanEvent) => (mark === 'ship' ? 21 : 39);
+/** Between the pictures of one spin. */
+const ICON_GAP = 2;
+
 /**
  * The throws so far, in a row ending at the right edge: the newest is the brightest, and what does not fit is left
- * out. `onFelt` chooses the ink, for felt or for the bare wood under the spinner.
+ * out. Numbers are inked for the felt; spins are black pictures, on the ground under the spinner.
  */
-function drawPast(g: CanvasRenderingContext2D, past: Past[], width: number, onFelt: boolean): void {
-  const ink = onFelt ? '#8fbfa5' : '#c9a98a';
+function drawPast(g: CanvasRenderingContext2D, past: Past[], width: number): void {
+  const ink = '#8fbfa5';
   const marked = past.some((p) => p.mark);
   const y = PRINT_HEIGHT / 2 - (marked ? 8 : 0);
   g.font = "600 26px ui-serif, 'New York', Cambria, 'Times New Roman', serif";
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  const newest = [...past].reverse();
-  // As wide as what is seen: the number, or the picture under it where that is wider.
-  const widths = newest.map(({ text, mark }) => Math.max(mark ? 21 : 0, g.measureText(text).width));
+  const newest = [...past].reverse().map((entry) => ({ ...entry, icons: entry.spin && logIcons(entry.spin.sector, entry.spin.used) }));
+  // As wide as what is seen: the pictures of a spin, or the number, or the picture under it where that is wider.
+  const widths = newest.map(({ text, mark, icons }) => (icons
+    ? icons.reduce((sum, icon) => sum + icon.width + ICON_GAP, -ICON_GAP)
+    : Math.max(mark ? markWidth(mark) : 0, g.measureText(text).width)));
   let count = 0;
   let used = -PRINT_GAP;
   while (count < widths.length && used + PRINT_GAP + widths[count] <= width) used += PRINT_GAP + widths[count++];
   // A full row is spread out to both ends.
   const gap = count < newest.length && count > 1 ? PRINT_GAP + (width - used) / (count - 1) : PRINT_GAP;
   let right = width;
-  newest.slice(0, count).forEach(({ text, mark }, age) => {
+  newest.slice(0, count).forEach(({ text, mark, red, icons }, age) => {
     const x = right - widths[age] / 2;
     right -= widths[age] + gap;
     g.globalAlpha = Math.max(0.4, 1 - age * 0.12);
     g.fillStyle = ink;
-    g.fillText(text, x, y);
+    if (!icons) g.fillText(text, x, y);
+    let left = x - widths[age] / 2;
+    for (const icon of icons ?? []) {
+      g.save();
+      g.translate(left + icon.width / 2, y);
+      icon.draw(g);
+      g.restore();
+      left += icon.width + ICON_GAP;
+    }
     if (mark) {
       g.save();
       // Not faded with age: a faded yellow gate on green felt looks green.
       g.globalAlpha = 1;
-      g.translate(x, y + 25);
-      g.scale(0.25, 0.25);
+      g.translate(x - markWidth(mark) / 2, y + 25);
       // The same pictures as on the event die, centred.
-      if (mark === 'ship') {
-        g.translate(-52, -48);
-        drawShip(g, DARK[1]);
-      } else {
-        g.translate(-50, -52);
-        drawGate(g, GATE_PRINT[mark]);
+      g.save();
+      g.translate(10.5, 0);
+      g.scale(0.25, 0.25);
+      g.translate(mark === 'ship' ? -52 : -50, mark === 'ship' ? -48 : -52);
+      drawEvent(g, mark, mark === 'ship' ? DARK[1] : GATE_PRINT[mark]);
+      g.restore();
+      if (mark !== 'ship') {
+        // The red die's number, in the gate's colour.
+        g.fillStyle = GATE_PRINT[mark];
+        g.font = "700 22px system-ui, sans-serif";
+        g.fillText(String(red), 31, 1);
       }
       g.restore();
     }
@@ -278,6 +279,9 @@ export class TableScene {
   private anisotropy: number;
   private felt: THREE.Mesh;
   private print: THREE.Mesh;
+  /** The spinner's sky and ground, in place of the felt. */
+  private ground = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ toneMapped: false }));
+  private card: Placed = { x: 0, y: 0, scale: 1 };
   private past: Past[] = [];
   private pastPrint: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial>;
   /** Where the earlier throws are printed, in CSS pixels. */
@@ -338,14 +342,18 @@ export class TableScene {
     this.pastPrint.receiveShadow = true;
     this.pastPrint.visible = false;
 
-    this.scene.add(wood, this.felt, this.print, this.pastPrint, this.lamp, this.lamp.target, new THREE.HemisphereLight('#ffe9cc', '#2a1a10', 0.35));
+    this.ground.rotation.x = -Math.PI / 2;
+    this.ground.position.y = 0.001;
+    this.ground.visible = false;
+
+    this.scene.add(this.ground, wood, this.felt, this.print, this.pastPrint, this.lamp, this.lamp.target, new THREE.HemisphereLight('#ffe9cc', '#2a1a10', 0.35));
   }
 
   /**
    * Fits the table for `count` dice to the screen. The camera looks straight down, and the walls are where the screen
    * edges are at the height of the top of a die, so that no die is ever cut off.
    */
-  layout(count: number, board: Board, settings: DOMRect): void {
+  layout(count: number, board: Board, settings: DOMRect, tray: DOMRect): void {
     const w = this.element.clientWidth;
     const h = this.element.clientHeight;
     this.renderer.setSize(w, h, false);
@@ -364,6 +372,11 @@ export class TableScene {
 
     this.furniture = furnitureFor(w, h, hz, board);
 
+    // As the browser fits the spinner's drawing into the tray.
+    const scale = Math.min(tray.width / 300, tray.height / 420);
+    this.card = { x: tray.left + (tray.width - 300 * scale) / 2, y: tray.top + (tray.height - 420 * scale) / 2, scale };
+    this.drawGround();
+
     const x = settings.left + settings.width / 2;
     const y = settings.top + settings.height / 2;
     const at = this.pick(x, y, 0);
@@ -379,10 +392,36 @@ export class TableScene {
     this.lamp.angle = Math.atan((Math.max(hx, hz) + 3) / 20) + 0.12;
   }
 
-  /** The spinner lies on the bare table. */
+  /** The dice roll on felt; the spinner stands in its own scenery. */
   showTray(shown: boolean): void {
     this.felt.visible = shown;
+    this.ground.visible = !shown;
+    // The settings icon is light, for the felt: darkened on the ground.
+    (this.print.material as THREE.MeshStandardMaterial).color.set(shown ? '#ffffff' : '#4a2c10');
+    this.drawGround();
     this.printPast();
+  }
+
+  private drawGround(): void {
+    const w = this.element.clientWidth;
+    const h = this.element.clientHeight;
+    if (!this.ground.visible || !w || !h) return;
+    const ratio = this.renderer.getPixelRatio();
+    const c = document.createElement('canvas');
+    c.width = w * ratio;
+    c.height = h * ratio;
+    const g = c.getContext('2d')!;
+    g.scale(ratio, ratio);
+    drawScenery(g, w, h, this.card);
+    const material = this.ground.material;
+    material.map?.dispose();
+    material.map = new THREE.CanvasTexture(c);
+    material.map.colorSpace = THREE.SRGBColorSpace;
+    material.needsUpdate = true;
+    const from = this.pick(0, 0, 0);
+    const to = this.pick(w, h, 0);
+    this.ground.position.set((from.x + to.x) / 2, 0.001, (from.z + to.z) / 2);
+    this.ground.scale.set(to.x - from.x, to.z - from.z, 1);
   }
 
   /** Prints the throws so far, oldest first, on the table. */
@@ -403,7 +442,7 @@ export class TableScene {
     c.height = PRINT_HEIGHT * PRINT_SHARPNESS;
     const g = c.getContext('2d')!;
     g.scale(PRINT_SHARPNESS, PRINT_SHARPNESS);
-    drawPast(g, this.past, width, this.felt.visible);
+    drawPast(g, this.past, width);
     material.map = new THREE.CanvasTexture(c);
     material.map.colorSpace = THREE.SRGBColorSpace;
     material.map.anisotropy = this.anisotropy;

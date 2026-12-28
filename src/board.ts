@@ -1,5 +1,6 @@
-// Where the scoreboard goes, in CSS pixels, around the Dynamic Island or notch. A page cannot ask what the screen
-// is shaped like, so it is worked out from the safe-area insets.
+// Where the scoreboard goes, in CSS pixels. A page cannot ask what the screen is shaped like, so it is worked out from
+// the safe-area insets. Under a Dynamic Island or notch the whole strip behind the status bar is black and the board
+// hangs from it: an app on an iPhone Home Screen blurs what is there, which smears any shape but leaves plain black.
 
 import type { Furniture } from './limits';
 
@@ -18,48 +19,36 @@ export interface Board {
 }
 
 const WIDTH = 310;
+/** Narrower where it hangs from the black strip. */
+const TAB_WIDTH = 240;
 const HEIGHT = 106;
 const ROUND = 34;
+/** The curve where the board leaves the black strip. */
+const FILLET = 20;
 /** The island is 126 x 37, and ends 48 below its top where the safe area begins (within a few pixels). */
-const ISLAND = { width: 126, height: 37, round: 18.5, below: 48, minInset: 51 };
+const ISLAND = { width: 126, height: 37, below: 48, minInset: 51 };
 const NOTCH = { width: 162, height: 33, minInset: 44 };
 
 export function boardLayout(width: number, height: number, inset: Insets, angle: number): Board {
   const landscape = width > height;
   const top = landscape ? 0 : inset.top;
-  const island = top >= ISLAND.minInset;
-  const notch = !island && top >= NOTCH.minInset;
-  const w = Math.min(WIDTH, width - 32);
+  const strip = top >= NOTCH.minInset;
+  const w = Math.min(strip ? TAB_WIDTH : WIDTH, width - 32);
   const left = (width - w) / 2;
   const right = left + w;
-  const cx = width / 2;
-  const islandTop = top - ISLAND.below;
-  // Below the island or notch; without either, the board hangs from the top edge.
-  const bodyTop = island ? islandTop + 44 : notch ? top + 8 : 0;
-  const bottom = island || notch ? bodyTop + HEIGHT : inset.top + HEIGHT;
-  const textTop = island || notch ? bodyTop : inset.top;
+  // Below the strip; without one, the board hangs from the top edge.
+  const textTop = strip ? top : inset.top;
+  const bottom = textTop + HEIGHT;
 
   const lower = `V${bottom - ROUND}A${ROUND} ${ROUND} 0 0 1 ${right - ROUND} ${bottom}H${left + ROUND}A${ROUND} ${ROUND} 0 0 1 ${left} ${bottom - ROUND}`;
-  let path: string;
-  if (island || notch) {
-    const half = (island ? ISLAND.width : NOTCH.width) / 2;
-    const r = island ? ISLAND.round : 0;
-    const y = island ? islandTop : 0;
-    // The neck flares out below the clock and battery.
-    const from = bodyTop - 20;
-    const flare = bodyTop - 7;
-    path = `M${cx - half + r} ${y}H${cx + half - r}${r ? `A${r} ${r} 0 0 1 ${cx + half} ${y + r}` : ''}`
-      + `V${from}C${cx + half} ${flare} ${cx + half + 8} ${bodyTop} ${cx + half + 24} ${bodyTop}`
-      + `H${right - ROUND}A${ROUND} ${ROUND} 0 0 1 ${right} ${bodyTop + ROUND}${lower}`
-      + `V${bodyTop + ROUND}A${ROUND} ${ROUND} 0 0 1 ${left + ROUND} ${bodyTop}`
-      + `H${cx - half - 24}C${cx - half - 8} ${bodyTop} ${cx - half} ${flare} ${cx - half} ${from}`
-      + `${r ? `V${y + r}A${r} ${r} 0 0 1 ${cx - half + r} ${y}` : `V${y}`}Z`;
-  } else {
-    path = `M${left} 0H${right}${lower}Z`;
-  }
+  const path = strip
+    ? `M0 0H${width}V${top}H${right + FILLET}A${FILLET} ${FILLET} 0 0 0 ${right} ${top + FILLET}${lower}`
+      + `V${top + FILLET}A${FILLET} ${FILLET} 0 0 0 ${left - FILLET} ${top}H0Z`
+    : `M${left} 0H${right}${lower}Z`;
 
-  // Reaches up past the screen edge, so that no die gets between the board and the top.
+  // Blocks reach past the screen edges, so that no die gets between them and the edge.
   const blocks = [{ x: left, y: -ROUND, width: w, height: bottom + ROUND, round: ROUND }];
+  if (strip) blocks.push({ x: -ROUND, y: -ROUND, width: width + 2 * ROUND, height: top + ROUND, round: 1 });
 
   // Held sideways, the island or notch is at one side. Which one, only the screen's angle tells.
   const side = Math.max(inset.left, inset.right);

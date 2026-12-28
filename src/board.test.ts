@@ -4,10 +4,13 @@ import { boardLayout } from './board';
 const none = { top: 0, right: 0, bottom: 0, left: 0 };
 
 describe('scoreboard', () => {
-  it('grows from the Dynamic Island', () => {
+  it('hangs from a black strip behind the status bar', () => {
     const board = boardLayout(402, 874, { ...none, top: 62, bottom: 34 }, 0);
-    expect(board.path.startsWith('M156.5 14H245.5')).toBe(true);
-    expect(board.body).toEqual({ x: 46, y: 58, width: 310, height: 106 });
+    expect(board.path.startsWith('M0 0H402V62H341')).toBe(true);
+    expect(board.body).toEqual({ x: 81, y: 62, width: 240, height: 106 });
+    const [, strip] = board.blocks;
+    expect(strip.y + strip.height).toBe(62);
+    expect(strip.width).toBeGreaterThan(402);
     expect(board.corner).toBe(55);
   });
 

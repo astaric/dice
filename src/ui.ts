@@ -1,8 +1,10 @@
 import { boardLayout, type Board } from './board';
+import { eventHtml } from './catanArt';
 import { catanEvent, type CatanEvent } from './faces';
 import { lang, t } from './i18n';
 import { CATAN_DICE, MAX_DICE, type DiceStyle, type Mode } from './limits';
 import type { Sector } from './spinner';
+import { RESULT_ICONS, type Use } from './spinnerArt';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -22,12 +24,14 @@ export const ui = {
 };
 
 /** A result is kept as a function, so that it can be written again in another language. */
-type Result = () => { big: string; line: string; event: { kind: CatanEvent; text: string } | null; spoken: string; short: string };
+type Result = () => { big: string; spin: Sector | null; used?: Use; event: { kind: CatanEvent; text: string; red: number } | null; spoken: string; short: string };
 
-/** A throw as it is printed on the felt; in Catan with what the event die showed. */
-export interface Past { text: string; mark: CatanEvent | null }
+/** A throw as it is printed on the table; in Catan with what the event die showed. A spin is printed as pictures. */
+export interface Past { text: string; mark: CatanEvent | null; red?: number; spin?: { sector: Sector; used?: Use } }
 
 const history: Result[] = [];
+/** Notes what was used of the last spin. */
+let noteUse: (use: Use) => void = () => {};
 let hintMode: Mode = 'ivory';
 let print: (past: Past[]) => void = () => {};
 
@@ -102,17 +106,23 @@ export function showResult(dice: number[], style: DiceStyle): void {
   const sum = values.reduce((a, b) => a + b, 0);
   show(() => ({
     big: String(sum),
-    line: values.length > 1 ? values.join(' + ') : '',
-    event: event ? { kind: event, text: t.events[event] } : null,
+    spin: null,
+    event: event ? { kind: event, text: t.events[event], red: values[0] } : null,
     spoken: t.total(sum, values) + (event ? `. ${t.events[event]}` : ''),
     short: String(sum),
   }));
 }
 
 export function showSpin(sector: Sector): void {
+  let used: Use | undefined;
+  noteUse = (use) => {
+    used = use;
+    writeResult();
+  };
   show(() => {
-    const [big, line, short] = t.sectors[sector];
-    return { big, line, event: null, spoken: `${big} ${line}`.trim(), short };
+    const [number, words, short] = t.sectors[sector];
+    // No number on the board: the pictures show how many steps.
+    return { big: '', spin: sector, used, event: null, spoken: `${number} ${words}`.trim(), short: used ? t.used[used] : short };
   });
 }
 
@@ -128,9 +138,10 @@ function show(result: Result): void {
 function writeResult(): void {
   const last = history.at(-1)?.();
   $('total').textContent = last?.big ?? '';
-  $('parts').textContent = last?.line ?? '';
-  $('event').textContent = last?.event?.text ?? '';
-  $('event').dataset.event = last?.event?.kind ?? '';
+  // The dice show their own numbers, so only a spin has anything beside the big one.
+  writeSpin(last?.spin ?? null, last?.used);
+  // Pictures on the board; the words are for the list and for screen readers.
+  $('event').innerHTML = last?.event ? eventHtml(last.event.kind, last.event.red) : '';
   // The current throw too. More than any screen has room for; the print leaves out what does not fit.
   const past = history.slice(-40).map((result) => result());
   $('history').replaceChildren(...past.map(({ short, event }) => {
@@ -138,8 +149,33 @@ function writeResult(): void {
     li.textContent = event ? `${short}, ${event.text}` : short;
     return li;
   }));
-  print(past.map(({ short, event }) => ({ text: short, mark: event?.kind ?? null })));
+  print(past.map(({ short, event, spin, used }) => ({
+    text: short,
+    mark: event?.kind ?? null,
+    red: event?.red,
+    spin: spin ? { sector: spin, used } : undefined,
+  })));
 }
+
+/** The pictures of a spin. Kept while it is the same one, so that a focused button stays. */
+function writeSpin(spin: Sector | null, used?: Use): void {
+  const parts = $('parts');
+  const html = spin ? RESULT_ICONS[spin] : '';
+  if (parts.dataset.html !== html) parts.innerHTML = parts.dataset.html = html;
+  for (const button of parts.querySelectorAll('button')) {
+    const use = button.dataset.use as Use;
+    button.setAttribute('aria-label', t.use[use]);
+    button.setAttribute('aria-pressed', String(use === used));
+  }
+}
+
+$('parts').addEventListener('click', (e) => {
+  const button = (e.target as Element).closest('button');
+  if (!button) return;
+  noteUse(button.dataset.use as Use);
+  // After a tap or click, Space should spin again.
+  if (e.detail) button.blur();
+});
 
 /** Writes everything on screen again after the language has changed, without touching the game. */
 export function retranslate(n: number, mode: Mode): void {
@@ -151,6 +187,7 @@ export function retranslate(n: number, mode: Mode): void {
 
 export function clearHistory(): void {
   history.length = 0;
+  noteUse = () => {};
   writeResult();
 }
 
