@@ -11,6 +11,8 @@
   --gear-y: max(56px, env(safe-area-inset-bottom) + 28px);
   /* Set by script once the scoreboard is placed. */
   --board-bottom: 170px;
+  /* A Home Screen app on an iPhone leaves 100%, dvh and `bottom: 0` short of the screen's bottom; vh reaches it. */
+  --screen: 100vh;
   color-scheme: dark;
   font: 17px/1.3 system-ui, sans-serif;
   color: var(--cream);
@@ -21,7 +23,7 @@
 html, body { height: 100%; overflow: hidden; overscroll-behavior: none; background: #24140d; }
 
 body {
-  height: 100dvh;
+  height: var(--screen);
   -webkit-user-select: none;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
@@ -31,16 +33,16 @@ body {
 }
 body.shown { opacity: 1; }
 
-#scene { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+#scene { position: fixed; top: 0; left: 0; width: 100%; height: var(--screen); touch-action: none; cursor: grab; }
 #scene:active { cursor: grabbing; }
 
 /* Over the canvas; taps go through to it. */
 #panel, #tray { position: fixed; pointer-events: none; }
-#panel { inset: 0; }
+#panel { top: 0; left: 0; width: 100%; height: var(--screen); }
 #panel button { pointer-events: auto; }
 
 /* Where the spinner goes: between the scoreboard and the settings button. */
-#tray { top: calc(var(--board-bottom) + 12px); right: var(--right); bottom: calc(var(--gear-y) + 28px); left: var(--left); }
+#tray { top: calc(var(--board-bottom) + 12px); right: var(--right); height: calc(var(--screen) - var(--board-bottom) - var(--gear-y) - 40px); left: var(--left); }
 #spinner { position: absolute; inset: 0; }
 #spinner[hidden] { display: none; }
 #spinner svg { display: block; width: 100%; height: 100%; filter: drop-shadow(0 10px 18px rgb(0 0 0 / 0.55)); }
@@ -65,21 +67,8 @@ body.shown { opacity: 1; }
 #total { font: 600 70px/1 ui-serif, 'New York', Cambria, 'Times New Roman', serif; font-variant-numeric: lining-nums tabular-nums; }
 #details { display: grid; justify-items: start; }
 #parts { color: var(--muted); font-size: 19px; font-variant-numeric: tabular-nums; }
-#history {
-  display: flex;
-  justify-content: flex-end;
-  max-width: 190px;
-  overflow: hidden;
-  padding: 0;
-  list-style: none;
-  color: #a8917c;
-  font-size: 16px;
-  font-variant-numeric: tabular-nums;
-}
-#history li { flex: none; }
-#history li + li::before { content: '·'; padding: 0 6px; }
-/* A single number stands alone in the middle, the earlier ones under it. */
-#readout:has(#parts:empty):has(#event:empty) { flex-direction: column; gap: 4px; }
+/* A single number stands alone in the middle. */
+#readout:has(#parts:empty):has(#event:empty) { flex-direction: column; }
 
 [data-view='hint'] :is(#total, #details),
 [data-view='result'] #hint,
@@ -103,13 +92,13 @@ button svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke
 /* For keyboard and screen reader use; appears when focused. */
 #throw { position: absolute; top: calc(var(--board-bottom) + 8px); left: 50%; translate: -50% 0; padding: 10px 20px; border-radius: 24px; background: #ffc46b; color: #2a1508; }
 #throw:not(:focus-visible) { width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
-#announce { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+#announce, #history { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
 /* Invisible: the icon is part of the felt. */
 #gear {
   position: fixed;
   right: calc(var(--gear-x) - 24px);
-  bottom: calc(var(--gear-y) - 24px);
+  top: calc(var(--screen) - var(--gear-y) - 24px);
   width: 48px;
   height: 48px;
   border-radius: 24px;
@@ -188,7 +177,12 @@ input[role='switch']:checked::before { transform: translateX(20px); }
 
 /* A phone on its side: the spinner goes beside the scoreboard. */
 @media (max-height: 520px) and (orientation: landscape) {
-  #tray { top: var(--top); left: calc(50% + 160px); }
+  #tray { top: var(--top); height: calc(var(--screen) - var(--top) - var(--gear-y) - 28px); left: calc(50% + 160px); }
+}
+
+/* In a browser tab vh would reach under the toolbars. */
+@media not all and (display-mode: standalone) {
+  :root { --screen: 100dvh; }
 }
 
 @media (prefers-reduced-motion: reduce) {

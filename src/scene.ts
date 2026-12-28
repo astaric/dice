@@ -5,11 +5,17 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { catanEvent, SIDE_VALUES, type CatanEvent } from './faces';
 import { BARE, traySize, type DiceStyle, type Furniture } from './limits';
 import { furnitureFor, type Board } from './board';
+import type { Past } from './ui';
 import type { Pose } from './sim';
 
 const FOV = 26;
 /** Width of the settings icon printed on the felt, in CSS pixels. */
 const PRINT_SIZE = 40;
+const PRINT_HEIGHT = 64;
+/** The least space between two earlier throws. */
+const PRINT_GAP = 22;
+const PRINT_SHARPNESS = 3;
+const GATE_PRINT: Record<Exclude<CatanEvent, 'ship'>, string> = { trade: '#ffcb3d', politics: '#7fb2ff', science: '#6fd694' };
 
 function canvas(size: number, draw: (g: CanvasRenderingContext2D, size: number) => void): HTMLCanvasElement {
   const c = document.createElement('canvas');
@@ -210,6 +216,51 @@ function settingsPrint(): THREE.Texture {
   return t;
 }
 
+/**
+ * The throws so far, in a row ending at the right edge: the newest is the brightest, and what does not fit is left
+ * out. `onFelt` chooses the ink, for felt or for the bare wood under the spinner.
+ */
+function drawPast(g: CanvasRenderingContext2D, past: Past[], width: number, onFelt: boolean): void {
+  const ink = onFelt ? '#8fbfa5' : '#c9a98a';
+  const marked = past.some((p) => p.mark);
+  const y = PRINT_HEIGHT / 2 - (marked ? 8 : 0);
+  g.font = "600 26px ui-serif, 'New York', Cambria, 'Times New Roman', serif";
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  const newest = [...past].reverse();
+  // As wide as what is seen: the number, or the picture under it where that is wider.
+  const widths = newest.map(({ text, mark }) => Math.max(mark ? 21 : 0, g.measureText(text).width));
+  let count = 0;
+  let used = -PRINT_GAP;
+  while (count < widths.length && used + PRINT_GAP + widths[count] <= width) used += PRINT_GAP + widths[count++];
+  // A full row is spread out to both ends.
+  const gap = count < newest.length && count > 1 ? PRINT_GAP + (width - used) / (count - 1) : PRINT_GAP;
+  let right = width;
+  newest.slice(0, count).forEach(({ text, mark }, age) => {
+    const x = right - widths[age] / 2;
+    right -= widths[age] + gap;
+    g.globalAlpha = Math.max(0.4, 1 - age * 0.12);
+    g.fillStyle = ink;
+    g.fillText(text, x, y);
+    if (mark) {
+      g.save();
+      // Not faded with age: a faded yellow gate on green felt looks green.
+      g.globalAlpha = 1;
+      g.translate(x, y + 25);
+      g.scale(0.25, 0.25);
+      // The same pictures as on the event die, centred.
+      if (mark === 'ship') {
+        g.translate(-52, -48);
+        drawShip(g, DARK[1]);
+      } else {
+        g.translate(-50, -52);
+        drawGate(g, GATE_PRINT[mark]);
+      }
+      g.restore();
+    }
+  });
+}
+
 export class TableScene {
   /** Half the width and depth of the table, between the screen edges. */
   hx = 3;
@@ -227,6 +278,10 @@ export class TableScene {
   private anisotropy: number;
   private felt: THREE.Mesh;
   private print: THREE.Mesh;
+  private past: Past[] = [];
+  private pastPrint: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshStandardMaterial>;
+  /** Where the earlier throws are printed, in CSS pixels. */
+  private pastArea = { x: 0, y: 0, width: 0 };
 
   constructor(private element: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas: element, antialias: true });
@@ -275,7 +330,15 @@ export class TableScene {
     this.lamp.shadow.bias = -0.0004;
     this.lamp.shadow.normalBias = 0.02;
     this.lamp.shadow.radius = 5;
-    this.scene.add(wood, this.felt, this.print, this.lamp, this.lamp.target, new THREE.HemisphereLight('#ffe9cc', '#2a1a10', 0.35));
+    this.pastPrint = new THREE.Mesh(
+      new THREE.PlaneGeometry(1, 1),
+      new THREE.MeshStandardMaterial({ transparent: true, depthWrite: false, roughness: 1 }),
+    );
+    this.pastPrint.rotation.x = -Math.PI / 2;
+    this.pastPrint.receiveShadow = true;
+    this.pastPrint.visible = false;
+
+    this.scene.add(wood, this.felt, this.print, this.pastPrint, this.lamp, this.lamp.target, new THREE.HemisphereLight('#ffe9cc', '#2a1a10', 0.35));
   }
 
   /**
@@ -308,12 +371,47 @@ export class TableScene {
     this.print.position.set(at.x, 0.002, at.z);
     this.print.scale.set(size, size, 1);
 
+    // In a row with the settings icon, as far from it as it is from the right edge of the screen.
+    const end = 2 * x - w;
+    this.pastArea = { x: end, y, width: Math.max(0, end - 16) };
+    this.printPast();
+
     this.lamp.angle = Math.atan((Math.max(hx, hz) + 3) / 20) + 0.12;
   }
 
   /** The spinner lies on the bare table. */
   showTray(shown: boolean): void {
     this.felt.visible = shown;
+    this.printPast();
+  }
+
+  /** Prints the throws so far, oldest first, on the table. */
+  showPast(past: Past[]): void {
+    this.past = past;
+    this.printPast();
+  }
+
+  private printPast(): void {
+    const { x, y, width } = this.pastArea;
+    const material = this.pastPrint.material;
+    material.map?.dispose();
+    material.map = null;
+    this.pastPrint.visible = this.past.length > 0 && width > 0;
+    if (!this.pastPrint.visible) return;
+    const c = document.createElement('canvas');
+    c.width = width * PRINT_SHARPNESS;
+    c.height = PRINT_HEIGHT * PRINT_SHARPNESS;
+    const g = c.getContext('2d')!;
+    g.scale(PRINT_SHARPNESS, PRINT_SHARPNESS);
+    drawPast(g, this.past, width, this.felt.visible);
+    material.map = new THREE.CanvasTexture(c);
+    material.map.colorSpace = THREE.SRGBColorSpace;
+    material.map.anisotropy = this.anisotropy;
+    material.needsUpdate = true;
+    const from = this.pick(x - width, y - PRINT_HEIGHT / 2, 0);
+    const to = this.pick(x, y + PRINT_HEIGHT / 2, 0);
+    this.pastPrint.position.set((from.x + to.x) / 2, 0.002, (from.z + to.z) / 2);
+    this.pastPrint.scale.set(to.x - from.x, to.z - from.z, 1);
   }
 
   setDice(n: number, style: DiceStyle): void {

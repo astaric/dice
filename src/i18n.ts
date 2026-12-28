@@ -18,9 +18,9 @@ const en = {
   // The big word or number, the line under it, and the short form for earlier spins.
   sectors: {
     two: ['2', 'steps', '2'],
-    plank: ['1', 'step + plank', '1 + plank'],
+    plank: ['1', 'step or plank', '1 or plank'],
     three: ['3', 'steps', '3'],
-    bridge: ['1', 'step + bridge', '1 + bridge'],
+    bridge: ['1', 'step or bridge', '1 or bridge'],
     mole: ['Mole', '', 'mole'],
   },
   events: { ship: 'Barbarians advance', trade: 'Yellow gate: trade', politics: 'Blue gate: politics', science: 'Green gate: science' },
@@ -51,9 +51,9 @@ const sl: typeof en = {
   spinHintKeys: 'Klikni ali pritisni preslednico za vrtenje',
   sectors: {
     two: ['2', 'koraka', '2'],
-    plank: ['1', 'korak + deska', '1 + deska'],
+    plank: ['1', 'korak ali deska', '1 ali deska'],
     three: ['3', 'koraki', '3'],
-    bridge: ['1', 'korak + most', '1 + most'],
+    bridge: ['1', 'korak ali most', '1 ali most'],
     mole: ['Krt', '', 'krt'],
   },
   events: { ship: 'Barbari napredujejo', trade: 'Rumena vrata: trgovina', politics: 'Modra vrata: politika', science: 'Zelena vrata: znanost' },

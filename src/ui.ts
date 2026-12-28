@@ -1,5 +1,5 @@
 import { boardLayout, type Board } from './board';
-import { catanEvent } from './faces';
+import { catanEvent, type CatanEvent } from './faces';
 import { lang, t } from './i18n';
 import { CATAN_DICE, MAX_DICE, type DiceStyle, type Mode } from './limits';
 import type { Sector } from './spinner';
@@ -22,10 +22,20 @@ export const ui = {
 };
 
 /** A result is kept as a function, so that it can be written again in another language. */
-type Result = () => { big: string; line: string; event: { kind: string; text: string } | null; spoken: string; short: string };
+type Result = () => { big: string; line: string; event: { kind: CatanEvent; text: string } | null; spoken: string; short: string };
+
+/** A throw as it is printed on the felt; in Catan with what the event die showed. */
+export interface Past { text: string; mark: CatanEvent | null }
 
 const history: Result[] = [];
 let hintMode: Mode = 'ivory';
+let print: (past: Past[]) => void = () => {};
+
+/** `draw` is called with the throws so far, oldest first, whenever they change. */
+export function onHistory(draw: (past: Past[]) => void): void {
+  print = draw;
+  writeResult();
+}
 
 /** Draws the scoreboard to suit the screen and returns where it went. */
 export function placeBoard(): Board {
@@ -114,18 +124,21 @@ function show(result: Result): void {
   requestAnimationFrame(() => { $('announce').textContent = result().spoken; });
 }
 
-/** The last result, and the earlier ones under it. */
+/** The last result, and the list of all of them. */
 function writeResult(): void {
   const last = history.at(-1)?.();
   $('total').textContent = last?.big ?? '';
   $('parts').textContent = last?.line ?? '';
   $('event').textContent = last?.event?.text ?? '';
   $('event').dataset.event = last?.event?.kind ?? '';
-  $('history').replaceChildren(...history.slice(-5, -1).map((result) => {
+  // The current throw too. More than any screen has room for; the print leaves out what does not fit.
+  const past = history.slice(-40).map((result) => result());
+  $('history').replaceChildren(...past.map(({ short, event }) => {
     const li = document.createElement('li');
-    li.textContent = result().short;
+    li.textContent = event ? `${short}, ${event.text}` : short;
     return li;
   }));
+  print(past.map(({ short, event }) => ({ text: short, mark: event?.kind ?? null })));
 }
 
 /** Writes everything on screen again after the language has changed, without touching the game. */

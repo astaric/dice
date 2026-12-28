@@ -6,7 +6,7 @@ import { CATAN_DICE, HOLD_HEIGHT, MAX_DICE, type Lang, type Mode } from './limit
 import { TableScene } from './scene';
 import { loadSettings, saveSettings } from './settings';
 import { knock, tick as click, unlockAudio } from './sfx';
-import { clearHistory, placeBoard, retranslate, showFailure, showHint, showMode, showNote, showResult, showRolling, showSpin, showUpdate, translate, ui } from './ui';
+import { clearHistory, onHistory, placeBoard, retranslate, showFailure, showHint, showMode, showNote, showResult, showRolling, showSpin, showUpdate, translate, ui } from './ui';
 import { watchForUpdate } from './update';
 import { createSpinner } from './spinnerView';
 
@@ -72,6 +72,10 @@ async function start(): Promise<void> {
   sim.setCount(diceCount());
   const setDice = () => scene.setDice(settings.mode === 'spinner' ? 0 : diceCount(), settings.mode === 'spinner' ? 'ivory' : settings.mode);
   showHint(settings.mode);
+  onHistory((past) => {
+    scene.showPast(past);
+    scene.render(sim.poses);
+  });
 
   let frame = 0;
   /** The opening throw only brings the dice to the table: its numbers are not a result. */
